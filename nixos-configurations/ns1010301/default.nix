@@ -154,6 +154,14 @@
         home.file.".claude/skills/rebuild-ns1010301".source =
           ./skills/rebuild-ns1010301;
         programs.opencode.skills.rebuild-ns1010301 = ./skills/rebuild-ns1010301;
+        # The transcoding-media runbook, scoped here for the same reason: it
+        # moves finished Transmission downloads into Jellyfin on the media
+        # guest by way of this host's view of its virtiofs share, so its paths
+        # exist nowhere else. It used to ship from the llm-wiki flake, which
+        # dropped it in 32b81f4 on the understanding it would land here.
+        home.file.".claude/skills/transcoding-media".source =
+          ./skills/transcoding-media;
+        programs.opencode.skills.transcoding-media = ./skills/transcoding-media;
         # ai-memory, on a two-week parallel trial against the llm-wiki. Scoped
         # to this host and no further: it is the trial host for the
         # ~/repos + ~/workspaces layout above, and the marker below only makes
