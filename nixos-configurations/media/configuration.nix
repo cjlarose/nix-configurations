@@ -53,7 +53,7 @@
       source /persistence/secrets/jellyfin.env
       ${curl}/bin/curl -sf -o /dev/null \
         -X POST "http://localhost:8096/Library/Refresh" \
-        -H "X-Emby-Token: $JELLYFIN_API_KEY"
+        -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\""
       echo "Library scan triggered"
     '')
   ];
