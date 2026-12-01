@@ -120,6 +120,8 @@
 
   services.jellyfin = {
     enable = true;
+    # 12.x, for TV episode versions; see packages/default.nix.
+    package = additionalPackages.${system}.jellyfin;
     cacheDir = "/var/lib/jellyfin/cache";
   };
 
