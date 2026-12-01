@@ -42,6 +42,8 @@ Shows/<Show> (<Year>)/Season <N>/<Show> S<NN>E<NN> - Compact.mkv
 
 Each movie filename must begin with its folder name character for character, or Jellyfin treats the files as separate items.
 
+Episode versions group only on Jellyfin 12.0 and later; 10.11 lists each version as its own episode, which breaks "next episode". The media guest runs 12.x from nixpkgs-unstable for this. If it is ever back on 10.11, don't add episode Compact versions.
+
 The labels are chosen for their sort order. Jellyfin lists versions alphabetically and plays the first by default, so `Compact` (C) is the default and `Original` (O) is one click away in the version picker. Don't use resolution-style labels like `1080p` — those sort by resolution instead, and both versions are usually the same resolution.
 
 ## Step 1: Probe the downloaded files

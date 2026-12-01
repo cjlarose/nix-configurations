@@ -116,6 +116,11 @@ in
   # is already locked here and carries 2.96.0, the current upstream release, so
   # this needs no channel bump.
   gh = nixpkgs-unstable.legacyPackages.${system}.gh;
+  # From unstable rather than 26-05, which carries 10.11.11. 12.0 is the first
+  # release that groups multiple versions of a TV episode ("- Compact" /
+  # "- Original") into one item, and 12.1 fixes cases where they still showed
+  # up separately. The 26-05 jellyfin module works with it unchanged.
+  jellyfin = nixpkgs-unstable.legacyPackages.${system}.jellyfin;
   # Built from the flake input (flake = false), which is also where the
   # llm-agents module reads skills/gh-stack/SKILL.md -- one pin for both.
   gh-stack = import ./gh-stack {
