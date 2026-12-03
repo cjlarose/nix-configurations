@@ -7,6 +7,8 @@ description: Use when a Transmission download on the media microvm has finished 
 
 Add downloaded media from the Transmission completed directory to the Jellyfin library on the media microvm. The original is always symlinked in. When its bitrate is more than the home connection carries reliably, a lower-bitrate **Compact** version is transcoded alongside it as a second Jellyfin version, and plays by default.
 
+It is the last step of the media pipeline: **searching-hd-torrents** picks a release, **managing-transmission** downloads it and reports where the finished files are, and this skill takes it from there.
+
 This runs on **ns1010301** (the microvm host), not inside the guest: the guest's media storage is a virtiofs share the host sees directly. `ffmpeg` and `ffprobe` are in the host's system packages. `ffprobe` needs no privileges — the downloads are world-readable — and `ffmpeg` runs as uid 998, never as root (see Step 3b).
 
 > **Reference knowledge lives in the LLM wiki** — read it with the `querying-notes` skill:

@@ -1,0 +1,128 @@
+---
+name: searching-hd-torrents
+description: Use when asked to get, download, find or grab a movie or TV show for Jellyfin, or to search hd-torrents.org (HDT) for a release. Searches the private tracker with the hdt helper, picks the best release by cjlarose's preferences (1080p, AVC, English subtitles, highest-bitrate Blu-ray remux), downloads its .torrent and hands it to managing-transmission. Triggers on "download <title>", "get <show> season 2", "find a remux of", "search HDT", "add <movie> to Jellyfin" when the title is not downloaded yet.
+---
+
+# searching-hd-torrents
+
+Turn a title into a `.torrent` file from **hd-torrents.org**, chosen by cjlarose's preferences, then hand it on. This is the first of three steps:
+
+1. **searching-hd-torrents** (this skill): pick a release and fetch its `.torrent`
+2. **managing-transmission**: add it, wait for it to finish
+3. **transcoding-media**: put the finished file in the Jellyfin library
+
+Runs on **ns1010301**. The `hdt` helper is on PATH there.
+
+## Credentials
+
+`hdt` logs in as cjlarose with `HDT_USERNAME` / `HDT_PASSWORD` from `~/.config/hd-torrents/credentials` (mode 600, hand-written, never in the Nix store or a repo). The session cookie is cached in `~/.cache/hd-torrents/`. If `hdt` says there are no credentials, ask the user to create the file. Don't ask them to paste the password into the conversation.
+
+HDT disables accounts after 50 days without a login, so a successful run also keeps the account alive.
+
+## Step 1: Pin down what is wanted
+
+Before searching, settle exactly which title is meant:
+
+- **Movie**: title **and year**. Remakes and same-name films are common (*Dune* 1984/2021, *The Office* UK/US). If the user gave no year and more than one film plausibly matches, ask.
+- **Show**: show, **which season(s)**, and the show's premiere year (needed later for `Shows/<Show> (<Year>)/`). "The show" with no season means ask, unless only one season exists.
+- If you know the **IMDb id**, search by it (`--imdb`). It disambiguates better than any title.
+
+## Step 2: Search
+
+```sh
+hdt search --type movie "Juno 2007"
+hdt search --type tv "Suits S04"
+hdt search --type movie --imdb tt0467406
+```
+
+`--type` limits results to 1080p categories: **Remux** and **1080p** (encodes and WEB-DLs). UHD, 720p and full-disc Blu-ray categories are never searched. Full discs are BDMV folder trees that Jellyfin can't use as files.
+
+Output is one JSON object per line, largest first:
+
+```json
+{"id": "…", "title": "Juno 2007 1080p Blu-ray Remux AVC DTS-HD MA 5.1 - KRaLiMaRKo", "category": "Movie/Remux",
+ "size": "27.31 GB", "size_bytes": 29324…, "seeders": 14, "leechers": 0, "snatched": 210, "added": "…",
+ "freeleech": null, "internal": false, "imdb": "tt0467406", "download": "download.php?id=…"}
+```
+
+- `id` is the torrent's **info hash**, the same value Transmission calls `hashString`. Before fetching anything, check whether it's already there: `transmission-rpc get <id> name percentDone` succeeds if Transmission has it.
+- `freeleech` shows how much of the download counts against ratio: `free`/`no-ratio` = none, `50%` = half (many older torrents carry this), `null` = all of it.
+- `imdb` is set on most movie rows and usually missing on TV rows.
+
+The search matches words in the title, and short titles pull in unrelated films ("Juno" also returns *Storming Juno*). Prefer `--imdb` when you know the id. If nothing comes back, retry without the year, with an alternate title (*Dune* 2021 is listed as *Dune: Part One*), or by IMDb id. For a show, try `"<Show> S04"`, then the show name alone. One query for the show name lists every season it has.
+
+## Step 3: Choose
+
+Filter, then rank. Read each candidate's **title**: release names state the source, codec and resolution.
+
+**Must match:**
+- The right title and year, or for a show the right season. Check the `imdb` field where it is set.
+- **1080p.** Drop 2160p/UHD, 720p, 1080i where a 1080p exists, and 3D.
+- **At least one seeder.**
+- Not a sample, extras-only or "bonus disc" release.
+
+**Rank by tier, best first:**
+
+| Tier | Looks like |
+|---|---|
+| 1 | **Blu-ray Remux, AVC** (`Remux AVC`, `BluRay REMUX AVC`) |
+| 2 | Blu-ray Remux, other codecs: `VC-1` or `MPEG-2` on older discs |
+| 3 | 1080p **WEB-DL, H.264** (`WEB-DL … H.264`/`x264`). For a show that never came out on Blu-ray, this is the best available, not a compromise |
+| 4 | 1080p Blu-ray **encode, x264** (`BluRay x264`) |
+| 5 | Anything **HEVC/x265/H.265** at 1080p. Last resort |
+
+AVC is preferred over HEVC because every client direct-plays it, and the Compact transcode starts from a source that decodes cheaply.
+
+**Within a tier:**
+1. **English subtitles** (checked in Step 4). A candidate with them beats one without.
+2. **Size**, larger first. For the same title and runtime, size is bitrate, and the higher-bitrate remux wins. For a show, compare packs covering the same episodes.
+3. **Seeders**. A large release with 1-2 seeders can take days. If the size gap is small (<10%), prefer the one that will actually finish.
+4. **Freeleech** (`free`, `no-ratio`, `50%` …) breaks ties. It doesn't count against ratio.
+
+**Shows:** prefer one **season pack** over individual episodes. Take a complete-series pack only if the user wants every season.
+
+## Step 4: Check subtitles and specs
+
+The listing doesn't show subtitles. Read the details page of the top candidate:
+
+```sh
+hdt details <id>
+```
+
+It prints the page's label/value rows: `IMDb info:` (title, year, **runtime**), `Technical Info:` (the uploader's MediaInfo or NFO), `Show Files:` (every file in a pack), size, and seeders. Technical Info is free-form, and each uploader lays it out differently: `SUBTITLES: English, Spanish`, a `---SUBTITLES---` block of `Language: English` lines, or a full MediaInfo `Text #1` section. Read it rather than grepping for one format. Confirm:
+- An **English** subtitle track. Either PGS or SRT is fine. A track marked only **Forced** doesn't count: it covers foreign-language lines only.
+- The video track is what the title claimed (AVC, 1080p). Its **bit rate**, when listed, settles a size comparison directly. Otherwise use size ÷ runtime.
+- For a pack, `Show Files` has every episode, and no extras or sample files are counted as episodes.
+- An English audio track exists. For a foreign-language film, the original-language audio plus English subtitles is right. Don't prefer a dub.
+
+If the top candidate has no English subtitles, check the next one in the same tier before dropping a tier. If none in the best available tier have them, keep the best tier and say so. Don't drop to a worse source just for subtitles.
+
+`hdt details <id> --raw` prints the page HTML, for when the text dump looks wrong.
+
+## Step 5: Decide, or ask
+
+**Go ahead without asking** when the title is unambiguous and the pick is tier 1-3 with English subtitles. Tell the user what you picked and why, in one or two lines (release name, size, seeders, tier).
+
+**Ask first** when:
+- the title or year is ambiguous (Step 1)
+- the best match is tier 4-5, or has no English subtitles
+- the best match has fewer than 2 seeders
+- it's bigger than the free space `managing-transmission` reports, or more than ~100 GB
+
+When asking, list the top 3 candidates with release name, size, seeders and tier.
+
+## Step 6: Fetch and hand off
+
+```sh
+hdt download <id>        # prints the saved path: ~/.cache/hd-torrents/torrents/<id>.torrent
+```
+
+Then follow **managing-transmission** to add it and wait for it, and **transcoding-media** to put the finished files in Jellyfin. Carry the title, year (and season) chosen in Step 1 forward. transcoding-media needs them for the library path.
+
+## Ground rules
+
+- **This is a private tracker with ratio rules.** Every download costs ratio, and HDT expects at least 0.7 ratio or 2 days of seeding per torrent. Don't download speculatively ("grab both and see which is better"). Pick one.
+- **Never remove or stop a torrent** from this tracker once added. Jellyfin's Original version is a symlink into it, and it has to keep seeding. See managing-transmission.
+- Don't change account settings on the site, and don't hit it in tight loops. A search per query variant is fine. Scraping every result's details page is not.
+- If `hdt` stops parsing results while the site plainly has them (search returns nothing for a title you can see in a browser), the markup has changed. Run `hdt details <id> --raw` / look at the search HTML, and fix `nixos-configurations/ns1010301/bin/hdt.py` in cjlarose/nix-configurations. Don't hand-scrape around it. The site's HTML leaves table rows unclosed, which is why `hdt` parses with lxml. A strict parser silently returns only the first result.
+- `hdt: login failed` with a correct password usually means the credentials file has something the parser didn't expect. It strips one pair of surrounding quotes and nothing else.

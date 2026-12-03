@@ -85,6 +85,24 @@
             # claude-only plugin opencode could not see.
             llm-wiki-skill-src = "${cjlarose-llm-wiki}/skills";
           })
+          # hdt and transmission-rpc, the helpers behind the searching-hd-torrents
+          # and managing-transmission skills below.
+          ({ pkgs, ... }: {
+            home.packages = [
+              (pkgs.writers.writePython3Bin "hdt" {
+                libraries = with pkgs.python3Packages; [ beautifulsoup4 lxml ];
+                flakeIgnore = [ "E501" ];
+              } (builtins.readFile ./bin/hdt.py))
+              (pkgs.writeShellApplication {
+                name = "transmission-rpc";
+                runtimeInputs = [ pkgs.openssh pkgs.jq pkgs.coreutils ];
+                # The guest-side script is single-quoted on purpose: it
+                # expands in the guest, not here.
+                excludeShellChecks = [ "SC2016" ];
+                text = builtins.readFile ./bin/transmission-rpc.sh;
+              })
+            ];
+          })
         ];
         # ns1010301 is the trial host for the ~/repos + ~/workspaces layout:
         # ~/repos/<owner>/<repo> holds a read-only checkout of each repo's
@@ -162,6 +180,19 @@
         home.file.".claude/skills/transcoding-media".source =
           ./skills/transcoding-media;
         programs.opencode.skills.transcoding-media = ./skills/transcoding-media;
+        # The front half of the same pipeline, scoped here for the same
+        # reason: searching-hd-torrents picks a release on the tracker, and
+        # managing-transmission adds it to the media guest's Transmission and
+        # waits for it, after which transcoding-media takes over. Their
+        # helpers ship on PATH (the inline module in imports above) rather
+        # than as scripts inside the skills: hdt needs python with bs4, which
+        # this host does not otherwise have.
+        home.file.".claude/skills/searching-hd-torrents".source =
+          ./skills/searching-hd-torrents;
+        programs.opencode.skills.searching-hd-torrents = ./skills/searching-hd-torrents;
+        home.file.".claude/skills/managing-transmission".source =
+          ./skills/managing-transmission;
+        programs.opencode.skills.managing-transmission = ./skills/managing-transmission;
         # ai-memory, on a two-week parallel trial against the llm-wiki. Scoped
         # to this host and no further: it is the trial host for the
         # ~/repos + ~/workspaces layout above, and the marker below only makes

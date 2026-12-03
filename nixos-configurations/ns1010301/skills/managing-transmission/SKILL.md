@@ -1,0 +1,70 @@
+---
+name: managing-transmission
+description: Use when adding a .torrent to the Transmission daemon on the media microvm, checking free space for a download, checking whether a download has finished or why it is stuck, waiting for one to complete, or finding where a finished download lives on disk. Drives Transmission's RPC from ns1010301 with the transmission-rpc helper, and maps container paths to host and guest paths. Triggers on "add this torrent", "is it done downloading", "how's the download", "monitor the download", "what's in Transmission".
+---
+
+# managing-transmission
+
+Transmission runs in the `transmission-openvpn` container (`haugene/transmission-openvpn`, PIA) on the **media** microvm. Its RPC listens only on the guest's loopback. The **`transmission-rpc`** helper on ns1010301 reaches it over `ssh cjlarose@10.0.0.4`.
+
+It sits in the middle of the media pipeline: **searching-hd-torrents** fetches a `.torrent` → this skill adds it and waits → **transcoding-media** puts it in Jellyfin.
+
+## Commands
+
+```sh
+transmission-rpc free                    # free space in the download dir
+transmission-rpc add FILE.torrent        # → {id, name, hashString, duplicate}
+transmission-rpc list                    # id, %, status, size, name (TSV)
+transmission-rpc get ID|HASH [FIELD...]  # one torrent as JSON, files included
+transmission-rpc wait ID|HASH [SECONDS]  # block until complete, progress every SECONDS
+transmission-rpc call METHOD [ARGS_JSON] # raw RPC (spec: transmission's docs/rpc-spec.md)
+```
+
+Prefer the **hash** over the numeric id when tracking a torrent across steps. Ids are reassigned when the daemon restarts, and hashes never change.
+
+## Adding
+
+1. **Check space first.** Compare `transmission-rpc free` with the release size. If the download plus ~10% won't fit, stop and tell the user. A full disk stalls every torrent, not just the new one.
+2. `transmission-rpc add <file>`. Keep the `hashString` and `name` from the output.
+   - `"duplicate": true` means Transmission already has it. Report its state with `get` instead of adding again.
+3. Confirm it started: `transmission-rpc get <hash> status peersSendingToUs error errorString`. Within a minute or two it should be `status` 4 (downloading) with peers. Status 0 with `error` set means it didn't start (see Troubleshooting).
+
+## Waiting for completion
+
+A remux runs 20-80 GB. That's minutes on a well-seeded torrent and hours on a thin one, so **never block the conversation on it**:
+
+```sh
+transmission-rpc wait <hash> 300     # run as a background task
+```
+
+It prints a progress line every interval and exits 0 when complete, or 2 on a local error. Check the ETA in its first lines and tell the user roughly when to expect it. When it exits 0, continue with **transcoding-media**.
+
+If the user just wants to check on it: `transmission-rpc list`, or `get <hash> percentDone eta rateDownload peersSendingToUs`.
+
+## Where the files are
+
+The container's `/data` is the guest's `/persistence/media/transmission-openvpn/data`, which the host sees through virtiofs:
+
+| Transmission says (`downloadDir`) | Host path (ns1010301) | Guest path |
+|---|---|---|
+| `/data/completed/<name>` | `/var/lib/microvms/media/media/transmission-openvpn/data/completed/<name>` | `/persistence/media/transmission-openvpn/data/completed/<name>` |
+| `/data/incomplete/<name>` (in progress) | `…/data/incomplete/<name>` | `…/data/incomplete/<name>` |
+
+`<name>` is the torrent's `name`: a single `.mkv` for most movies, a directory for season packs. `get <hash>` lists `files` with their relative paths. Files move from `incomplete` to `completed` when the torrent finishes, so only the completed path is stable. transcoding-media symlinks from there.
+
+## Seeding: never remove
+
+Downloads come from a **private tracker** that enforces ratio and seed time. The Jellyfin library's Original version is a **symlink** to the file in `completed/`. So:
+
+- **Never** `torrent-remove`, and never with `delete-local-data`. Removing a torrent breaks the library link and costs ratio.
+- Don't stop or pause a seeding torrent to "free bandwidth".
+- Don't move or rename files under `completed/`. Transmission seeds from those paths.
+
+If the user explicitly asks to remove one, first check whether anything in `jellyfin-media/` links to it (`find /var/lib/microvms/media/media/jellyfin-media -lname "*<name>*"`, run with sudo because the library is mode 700) and tell them what would break.
+
+## Troubleshooting
+
+- **ssh or `connection refused` on 9091**: the container is down. OpenVPN restarts the container on its own (`Restart=always`, see the media guest config); a tunnel that can't connect keeps restarting it. Check `ssh cjlarose@10.0.0.4 'systemctl status docker-transmission; sudo docker logs --tail 50 transmission'`. Don't restart `microvm@media`. That needs the user's explicit approval, and the container is the thing to look at.
+- **`error` 1/2 (tracker warning/error)**: often transient, so keep waiting. An `errorString` about an unregistered torrent or passkey is not transient: tell the user.
+- **`error` 3 (local error)**: usually disk full or an unwritable path. `wait` exits 2. Check `free` and report it. Don't delete anything to make room.
+- **Downloading at 0 with 0 peers for >30 min**: likely no seeders, or the VPN is blocking peers. Compare the release's seeder count on the tracker (`hdt search`) and report it. Don't re-add.
