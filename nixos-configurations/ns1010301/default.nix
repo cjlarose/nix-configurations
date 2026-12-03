@@ -172,18 +172,24 @@
         home.file.".claude/skills/rebuild-ns1010301".source =
           ./skills/rebuild-ns1010301;
         programs.opencode.skills.rebuild-ns1010301 = ./skills/rebuild-ns1010301;
-        # The transcoding-media runbook, scoped here for the same reason: it
-        # moves finished Transmission downloads into Jellyfin on the media
-        # guest by way of this host's view of its virtiofs share, so its paths
-        # exist nowhere else. It used to ship from the llm-wiki flake, which
-        # dropped it in 32b81f4 on the understanding it would land here.
+        # The media runbooks, scoped here for the same reason: they work on
+        # the media guest's library by way of this host's view of its
+        # virtiofs share, so their paths exist nowhere else.
+        # adding-media-to-jellyfin moves finished Transmission downloads into
+        # Jellyfin, and transcoding-media makes the extra versions (Compact,
+        # Browser) beside them. They began as one transcoding-media skill,
+        # which used to ship from the llm-wiki flake until it dropped it in
+        # 32b81f4 on the understanding it would land here.
+        home.file.".claude/skills/adding-media-to-jellyfin".source =
+          ./skills/adding-media-to-jellyfin;
+        programs.opencode.skills.adding-media-to-jellyfin = ./skills/adding-media-to-jellyfin;
         home.file.".claude/skills/transcoding-media".source =
           ./skills/transcoding-media;
         programs.opencode.skills.transcoding-media = ./skills/transcoding-media;
         # The front half of the same pipeline, scoped here for the same
         # reason: searching-hd-torrents picks a release on the tracker, and
         # managing-transmission adds it to the media guest's Transmission and
-        # waits for it, after which transcoding-media takes over. Their
+        # waits for it, after which adding-media-to-jellyfin takes over. Their
         # helpers ship on PATH (the inline module in imports above) rather
         # than as scripts inside the skills: hdt needs python with bs4, which
         # this host does not otherwise have.

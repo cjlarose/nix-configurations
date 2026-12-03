@@ -7,7 +7,7 @@ description: Use when adding a .torrent to the Transmission daemon on the media 
 
 Transmission runs in the `transmission-openvpn` container (`haugene/transmission-openvpn`, PIA) on the **media** microvm. Its RPC listens only on the guest's loopback. The **`transmission-rpc`** helper on ns1010301 reaches it over `ssh cjlarose@10.0.0.4`.
 
-It sits in the middle of the media pipeline: **searching-hd-torrents** fetches a `.torrent` → this skill adds it and waits → **transcoding-media** puts it in Jellyfin.
+It sits in the middle of the media pipeline: **searching-hd-torrents** fetches a `.torrent` → this skill adds it and waits → **adding-media-to-jellyfin** puts it in Jellyfin.
 
 ## Commands
 
@@ -37,7 +37,7 @@ A remux runs 20-80 GB. That's minutes on a well-seeded torrent and hours on a th
 transmission-rpc wait <hash> 300     # run as a background task
 ```
 
-It prints a progress line every interval and exits 0 when complete, or 2 on a local error. Check the ETA in its first lines and tell the user roughly when to expect it. When it exits 0, continue with **transcoding-media**.
+It prints a progress line every interval and exits 0 when complete, or 2 on a local error. Check the ETA in its first lines and tell the user roughly when to expect it. When it exits 0, continue with **adding-media-to-jellyfin**.
 
 If the user just wants to check on it: `transmission-rpc list`, or `get <hash> percentDone eta rateDownload peersSendingToUs`.
 
@@ -50,7 +50,7 @@ The container's `/data` is the guest's `/persistence/media/transmission-openvpn/
 | `/data/completed/<name>` | `/var/lib/microvms/media/media/transmission-openvpn/data/completed/<name>` | `/persistence/media/transmission-openvpn/data/completed/<name>` |
 | `/data/incomplete/<name>` (in progress) | `…/data/incomplete/<name>` | `…/data/incomplete/<name>` |
 
-`<name>` is the torrent's `name`: a single `.mkv` for most movies, a directory for season packs. `get <hash>` lists `files` with their relative paths. Files move from `incomplete` to `completed` when the torrent finishes, so only the completed path is stable. transcoding-media symlinks from there.
+`<name>` is the torrent's `name`: a single `.mkv` for most movies, a directory for season packs. `get <hash>` lists `files` with their relative paths. Files move from `incomplete` to `completed` when the torrent finishes, so only the completed path is stable. adding-media-to-jellyfin symlinks from there.
 
 ## Seeding: never remove
 

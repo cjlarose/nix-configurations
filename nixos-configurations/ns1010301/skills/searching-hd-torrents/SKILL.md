@@ -9,7 +9,7 @@ Turn a title into a `.torrent` file from **hd-torrents.org**, chosen by cjlarose
 
 1. **searching-hd-torrents** (this skill): pick a release and fetch its `.torrent`
 2. **managing-transmission**: add it, wait for it to finish
-3. **transcoding-media**: put the finished file in the Jellyfin library
+3. **adding-media-to-jellyfin**: put the finished file in the Jellyfin library (and **transcoding-media** for a Compact version, when it calls for one)
 
 Runs on **ns1010301**. The `hdt` helper is on PATH there.
 
@@ -117,7 +117,7 @@ When asking, list the top 3 candidates with release name, size, seeders and tier
 hdt download <id>        # prints the saved path: ~/.cache/hd-torrents/torrents/<id>.torrent
 ```
 
-Then follow **managing-transmission** to add it and wait for it, and **transcoding-media** to put the finished files in Jellyfin. Carry the title, year (and season) chosen in Step 1 forward. transcoding-media needs them for the library path.
+Then follow **managing-transmission** to add it and wait for it, and **adding-media-to-jellyfin** to put the finished files in Jellyfin. Carry the title, year (and season) chosen in Step 1 forward. adding-media-to-jellyfin needs them for the library path.
 
 ## Ground rules
 
