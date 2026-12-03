@@ -85,6 +85,20 @@
             # claude-only plugin opencode could not see.
             llm-wiki-skill-src = "${cjlarose-llm-wiki}/skills";
           })
+          # transmission-rpc, the helper behind the managing-transmission
+          # skill below.
+          ({ pkgs, ... }: {
+            home.packages = [
+              (pkgs.writeShellApplication {
+                name = "transmission-rpc";
+                runtimeInputs = [ pkgs.openssh pkgs.jq pkgs.coreutils ];
+                # The guest-side script is single-quoted on purpose: it
+                # expands in the guest, not here.
+                excludeShellChecks = [ "SC2016" ];
+                text = builtins.readFile ./bin/transmission-rpc.sh;
+              })
+            ];
+          })
         ];
         # ns1010301 is the trial host for the ~/repos + ~/workspaces layout:
         # ~/repos/<owner>/<repo> holds a read-only checkout of each repo's
@@ -162,6 +176,14 @@
         home.file.".claude/skills/transcoding-media".source =
           ./skills/transcoding-media;
         programs.opencode.skills.transcoding-media = ./skills/transcoding-media;
+        # The step before it, scoped here for the same reason:
+        # managing-transmission adds a torrent to the media guest's
+        # Transmission and waits for it, after which transcoding-media takes
+        # over. Its transmission-rpc helper ships on PATH (the inline module
+        # in imports above) with the guest's address baked in.
+        home.file.".claude/skills/managing-transmission".source =
+          ./skills/managing-transmission;
+        programs.opencode.skills.managing-transmission = ./skills/managing-transmission;
         # ai-memory, on a two-week parallel trial against the llm-wiki. Scoped
         # to this host and no further: it is the trial host for the
         # ~/repos + ~/workspaces layout above, and the marker below only makes
