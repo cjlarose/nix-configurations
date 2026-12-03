@@ -56,7 +56,7 @@ ffprobe -v error -show_entries format=bit_rate -of default=nw=1:nk=1 "<source-fi
 Report to the user:
 - **Overall bitrate**, in Mbps
 - **Video codec** (H.264/AVC, H.265/HEVC 8- or 10-bit, VP9, AV1)
-- **Audio codec** (AAC, EAC3/DDP, DTS, DTS-HD MA, TrueHD)
+- **Audio codec** (AAC, EAC3/DDP, DTS, DTS-HD MA, TrueHD) and **channel layout** (5.1, stereo) of each track — the layout sets the Compact audio bitrate
 - **Subtitles**: how many tracks, and text-based (`subrip`, `ass`) vs. bitmap (`hdmv_pgs_subtitle`, `dvd_subtitle`)
 
 ## Step 2: Decide what to make
@@ -124,7 +124,7 @@ out="$dir/<Title> (<Year>) - Compact.mkv"    # or "$show/Season <N>/<Show> S<NN>
 
 - **`-crf 22 -maxrate 10M -bufsize 20M`**: quality-targeted, but with peaks capped at 10 Mbps so the stream stays inside what the home connection carries even through its dips. CRF alone sets no ceiling — a grainy film at CRF 22 can spike well past 15 Mbps.
 - **`-preset medium`**: use `slow` for better compression when there's time.
-- **`-c:a aac -b:a 384k`**: AAC keeps 5.1 at a fraction of DTS-HD MA's bitrate, and direct-plays everywhere.
+- **`-c:a aac -b:a 384k`**: AAC keeps 5.1 at a fraction of DTS-HD MA's bitrate, and direct-plays everywhere. 384k is sized for 5.1; **stereo tracks get 192k** — 384k on two channels is wasted, and ffmpeg's AAC encoder saturates trying to reach it. When the source mixes layouts (say a 5.1 main track plus a stereo commentary), set each audio track by its channel count with per-stream options, e.g. `-b:a:0 384k -b:a:1 192k`; check the layouts in the Step 1 probe output.
 - **`-map 0:v:0 -map '0:a?' -map '0:s?'`**: the main video, plus every audio and subtitle track rather than ffmpeg's default pick of one each. `:v:0` skips embedded cover-art streams; `?` tolerates a source with no subtitles.
 - **`-c:s copy`**: subtitles pass through untouched (valid in MKV).
 
