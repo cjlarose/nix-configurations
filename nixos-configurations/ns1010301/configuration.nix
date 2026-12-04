@@ -119,10 +119,11 @@
   environment.systemPackages = with pkgs; [
     iotop
     lsof
-    # For the transcoding-media skill, which probes and re-encodes media for
-    # the media guest from this host's view of its virtiofs share. System-wide
-    # rather than per-user because the skill runs it under sudo setpriv as
-    # the Jellyfin uid, and root's PATH does not include cjlarose's profile.
+    # For the adding-media-to-jellyfin and transcoding-media skills, which
+    # probe and re-encode media for the media guest from this host's view of
+    # its virtiofs share. System-wide rather than per-user because
+    # transcoding-media runs ffmpeg under sudo setpriv as the Jellyfin uid,
+    # and root's PATH does not include cjlarose's profile.
     ffmpeg
   ];
 
