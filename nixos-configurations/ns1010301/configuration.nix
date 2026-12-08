@@ -166,7 +166,10 @@
       domain = "lavish.ns1010301.cjlarose.dev";
       dnsProvider = "digitalocean";
       dnsResolver = "1.1.1.1:53";
-      dnsPropagationCheck = false;
+      # 26.11 split the old dnsPropagationCheck in two; the recursive check
+      # is off by default, so disabling the authoritative one keeps the
+      # previous behaviour.
+      dnsAuthoritativePropagationCheck = false;
       environmentFile = "/persistence/secrets/digitalocean.secret";
     };
   };

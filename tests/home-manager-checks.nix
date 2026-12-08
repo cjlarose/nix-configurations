@@ -13,7 +13,8 @@ let
 
     assert c "programs.neovim.enable" hm.programs.neovim.enable;
     assert c "programs.git.enable" hm.programs.git.enable;
-    assert c "programs.git.delta.enable" hm.programs.git.delta.enable;
+    assert c "programs.delta.enable" hm.programs.delta.enable;
+    assert c "programs.delta.enableGitIntegration" hm.programs.delta.enableGitIntegration;
     assert c "programs.zsh.enable" hm.programs.zsh.enable;
     assert c "programs.fzf.enable" hm.programs.fzf.enable;
     assert c "programs.ssh.enable" hm.programs.ssh.enable;
@@ -36,9 +37,9 @@ let
     assert c "alias gap = git add --patch" (hm.home.shellAliases.gap or "" == "git add --patch");
     assert c "alias gc = git commit" (hm.home.shellAliases.gc or "" == "git commit");
 
-    assert c "git pull.ff = only" (hm.programs.git.extraConfig.pull.ff or "" == "only");
-    assert c "git rebase.autosquash" (hm.programs.git.extraConfig.rebase.autosquash or false);
-    assert c "git rebase.autostash" (hm.programs.git.extraConfig.rebase.autostash or false);
+    assert c "git pull.ff = only" (hm.programs.git.settings.pull.ff or "" == "only");
+    assert c "git rebase.autosquash" (hm.programs.git.settings.rebase.autosquash or false);
+    assert c "git rebase.autostash" (hm.programs.git.settings.rebase.autostash or false);
 
     true;
 

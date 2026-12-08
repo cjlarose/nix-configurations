@@ -651,11 +651,11 @@
         "superpowers": "superpowers"
       },
       "locked": {
-        "lastModified": 1791244401,
-        "narHash": "sha256-WA0qpn7JnI0lxqeh2miIP8XaWHK6tCVLGAlNxe5Q1GU=",
+        "lastModified": 1796754857,
+        "narHash": "sha256-oXLBW3ja9xsQeiG4Xlm95kdvfEubCNZFULt/vZIztqE=",
         "owner": "cjlarose",
         "repo": "harness-config.nix",
-        "rev": "8a4fa51ef529bace221637ba5434dc615306e8bd",
+        "rev": "bf60bd35c9ab62a405b356ac521752176971a802",
         "type": "github"
       },
       "original": {
@@ -865,6 +865,27 @@
         "type": "github"
       }
     },
+    "home-manager-26-11": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs-26-11"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796531802,
+        "narHash": "sha256-+nReW9+RcOIYXKHUa+m5IqMbUGK+EZjpd1BUzhmW5b4=",
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "rev": "5c6bfac978daf0f4a5654229381c03e61343229e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "ref": "release-26.11",
+        "repo": "home-manager",
+        "type": "github"
+      }
+    },
     "home-manager_2": {
       "inputs": {
         "nixpkgs": [
@@ -915,11 +936,11 @@
         "nixpkgs": "nixpkgs_5"
       },
       "locked": {
-        "lastModified": 1769548169,
-        "narHash": "sha256-03+JxvzmfwRu+5JafM0DLbxgHttOQZkUtDWBmeUkN8Y=",
+        "lastModified": 1792739756,
+        "narHash": "sha256-s0TeXWG5Ci75Y/Hzon0Z7NrN/fG773Rc54/z6oPFszQ=",
         "owner": "nix-community",
         "repo": "impermanence",
-        "rev": "7b1d382faf603b6d264f58627330f9faa5cba149",
+        "rev": "fa627f4c8b8e92f58f58a73d99ee4e1304e64eb2",
         "type": "github"
       },
       "original": {
@@ -1362,6 +1383,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-26-11": {
+      "locked": {
+        "lastModified": 1796288735,
+        "narHash": "sha256-T8KUB70oTLD9fjeCP0yS2gNVD4FiVTParnFUtZy42oI=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "dd3cfcafd3168dacca0c76edcb40f60247041ade",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixos-26.11",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-regression": {
       "locked": {
         "lastModified": 1643052045,
@@ -1782,12 +1819,14 @@
         "herdr": "herdr",
         "hermes-agent": "hermes-agent",
         "home-manager-26-05": "home-manager-26-05",
+        "home-manager-26-11": "home-manager-26-11",
         "impermanence": "impermanence",
         "intranetHosts": "intranetHosts",
         "llm-agents": "llm-agents",
         "microvm": "microvm",
         "nix-minecraft": "nix-minecraft",
         "nixpkgs-26-05": "nixpkgs-26-05",
+        "nixpkgs-26-11": "nixpkgs-26-11",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "nvr": "nvr",
         "pce": "pce",

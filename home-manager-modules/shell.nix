@@ -113,7 +113,7 @@ in {
       envExtra = ''
         export GIT_PACKAGE_DIR=${pkgs.git}
       '';
-      initExtra = initZsh;
+      initContent = initZsh;
     };
 
     programs.fzf = {
@@ -123,7 +123,7 @@ in {
 
     programs.ssh = {
       enable = true;
-      addKeysToAgent = "yes";
+      settings."*".AddKeysToAgent = "yes";
     };
   };
 }
