@@ -49,19 +49,34 @@ out="$dir/<Title> (<Year>) - Compact.mkv"    # or "$show/Season <N>/<Show> S<NN>
   -i "<source-file>" \
   -map 0:v:0 -map '0:a?' -map '0:s?' \
   -c:v libx264 -crf 22 -preset medium -maxrate 10M -bufsize 20M \
-  -c:a aac -b:a 384k \
+  -c:a aac -b:a 384k -filter:a:0 channelmap=channel_layout=5.1 \
   -c:s copy \
-  -f matroska "$out.part" \
-  && "${as_jellyfin[@]}" mv "$out.part" "$out"
+  -f matroska "$out.part"
 ```
+
+The filter is for a `5.1(side)` first audio track; adjust it to the source's layouts (below), then check the output and move it into place (end of this step).
 
 - **`-crf 22 -maxrate 10M -bufsize 20M`**: quality-targeted, but with peaks capped at 10 Mbps so the stream stays inside what the home connection carries even through its dips. CRF alone sets no ceiling — a grainy film at CRF 22 can spike well past 15 Mbps.
 - **`-preset medium`**: use `slow` for better compression when there's time.
 - **`-c:a aac -b:a 384k`**: AAC keeps 5.1 at a fraction of DTS-HD MA's bitrate, and direct-plays everywhere. 384k is sized for 5.1; **stereo tracks get 192k** — 384k on two channels is wasted, and ffmpeg's AAC encoder saturates trying to reach it. When the source mixes layouts (say a 5.1 main track plus a stereo commentary), set each audio track by its channel count with per-stream options, e.g. `-b:a:0 384k -b:a:1 192k`; check the layouts in the Step 1 probe output.
+- **5.1(side) tracks need `-filter:a:<n> channelmap=channel_layout=5.1`**, one per such track (`<n>` is its position among the audio tracks). Blu-ray 5.1 is almost always `5.1(side)`, which no AAC channel configuration describes, so ffmpeg's encoder signals it with a PCE (program config element) instead. Desktop players cope, but iOS rejects it, and Jellyfin copies the track into the stream unchanged, so the Compact version won't start in Moonfin for iOS while the Original plays fine. The filter relabels the side channels as back channels, which is what AAC's standard 5.1 means anyway. Put it only on the `5.1(side)` tracks: channelmap fails on a track with a different channel count.
 - **`-map 0:v:0 -map '0:a?' -map '0:s?'`**: the main video, plus every audio and subtitle track rather than ffmpeg's default pick of one each. `:v:0` skips embedded cover-art streams; `?` tolerates a source with no subtitles.
 - **`-c:s copy`**: subtitles pass through untouched (valid in MKV).
 
 If the original is linked without a label because it had no Compact version, rename the link to `- Original` when adding one (see the naming rules in adding-media-to-jellyfin).
+
+Before the `mv`, check that no AAC track came out without a standard layout:
+
+```sh
+"${as_jellyfin[@]}" ffprobe -v error -select_streams a \
+  -show_entries stream=index,channels,channel_layout -of csv=p=0 "$out.part"
+```
+
+A track reading `unknown` was written with a PCE. Re-run with the channelmap filter on that track. When every track has a layout:
+
+```sh
+"${as_jellyfin[@]}" mv "$out.part" "$out"
+```
 
 ### Browser-compatible copy
 
