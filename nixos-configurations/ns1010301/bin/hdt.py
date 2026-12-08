@@ -7,6 +7,7 @@ maintained description of the site's HTML.
   hdt search [--type movie|tv|any] [--imdb] QUERY
   hdt details ID
   hdt download ID [-o PATH]
+  hdt status [--size BYTES [--freeleech VALUE]] [--floor RATIO]
 
 Credentials come from ~/.config/hd-torrents/credentials, an env-style file
 with HDT_USERNAME= and HDT_PASSWORD=. The session cookie is cached in
@@ -53,6 +54,18 @@ FREELEECH_IMAGES = {
     "no_ratio.png": "no-ratio", "free.png": "free",
     "50.png": "50%", "25.png": "25%", "75.png": "75%",
 }
+
+# Share of a torrent's download that counts against ratio, by the freeleech
+# value search reports (the FAQ's "Count only 25% of the Download traffic").
+# Uploads always count in full.
+DOWNLOAD_COUNTED = {None: 1.0, "free": 0.0, "no-ratio": 0.0,
+                    "25%": 0.25, "50%": 0.5, "75%": 0.75}
+
+# HD Monster, the rank this account holds, is kept automatically only while
+# ratio stays above 2.00 (rules.php#ranks); the margin keeps a download from
+# landing right on the line. The site's own floor is far lower: 0.70 disables
+# the account after two 3-day warnings.
+RATIO_FLOOR = 2.10
 
 
 def die(message):
@@ -268,6 +281,50 @@ def cmd_download(session, args):
     print(path)
 
 
+def header_value(soup, label):
+    """The text after LABEL in the logged-in user's stats bar atop every page."""
+    for cell in soup.select("td"):
+        text = cell.get_text(" ", strip=True)
+        if text.startswith(label) and len(text) < 80:
+            return text[len(label):].strip()
+    return None
+
+
+def cmd_status(session, args):
+    soup = session.page("index.php")
+    up = soup.select_one("td.hdgreen")
+    down = soup.select_one("td.hdred")
+    if up is None or down is None:
+        die("no upload/download totals in the page header; the site markup may have changed")
+    uploaded = parse_size(up.get_text(" ", strip=True))
+    downloaded = parse_size(down.get_text(" ", strip=True))
+    status = {
+        "rank": header_value(soup, "Rank:"),
+        "ratio": round(uploaded / downloaded, 3) if downloaded else None,
+        "uploaded_bytes": uploaded,
+        "downloaded_bytes": downloaded,
+        "bonus_points": parse_int(header_value(soup, "Bonus Points:") or ""),
+        "flag": header_value(soup, "Flag:"),
+        "floor": args.floor,
+        # Download that can still count against ratio before it reaches the
+        # floor. The site rounds the totals it shows, so this is approximate.
+        "headroom_bytes": max(0, int(uploaded / args.floor - downloaded)),
+    }
+    ok = True
+    if args.size is not None:
+        counted = int(args.size * DOWNLOAD_COUNTED[args.freeleech])
+        projected = uploaded / (downloaded + counted) if downloaded + counted else None
+        ok = projected is None or projected >= args.floor
+        status.update({
+            "counted_bytes": counted,
+            "projected_ratio": round(projected, 3) if projected else None,
+            "ok": ok,
+        })
+    print(json.dumps(status))
+    if not ok:
+        sys.exit(3)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="hdt", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -290,6 +347,14 @@ def main():
     download.add_argument("id")
     download.add_argument("-o", "--output")
     download.set_defaults(func=cmd_download)
+
+    status = sub.add_parser("status", help="account ratio, rank and headroom; with --size, whether a download keeps the ratio above the floor")
+    status.add_argument("--size", type=int, metavar="BYTES", help="size_bytes of a release to check")
+    status.add_argument("--freeleech", choices=[k for k in DOWNLOAD_COUNTED if k], default=None,
+                        help="the release's freeleech value from search; omit when it is null")
+    status.add_argument("--floor", type=float, default=RATIO_FLOOR,
+                        help=f"ratio to stay at or above (default {RATIO_FLOOR})")
+    status.set_defaults(func=cmd_status)
 
     args = parser.parse_args()
     args.func(Session(), args)

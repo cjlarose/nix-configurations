@@ -46,7 +46,7 @@ Output is one JSON object per line, largest first:
 ```
 
 - `id` is the torrent's **info hash**, the same value Transmission calls `hashString`. Before fetching anything, check whether it's already there: `transmission-rpc get <id> name percentDone` succeeds if Transmission has it.
-- `freeleech` shows how much of the download counts against ratio: `free`/`no-ratio` = none, `50%` = half (many older torrents carry this), `null` = all of it.
+- `freeleech` shows how much of the download counts against ratio: `free`/`no-ratio` = none, `25%`/`50%`/`75%` = that share (many older torrents carry `50%`), `null` = all of it. Uploads always count in full.
 - `imdb` is set on most movie rows and usually missing on TV rows.
 
 The search matches words in the title, and short titles pull in unrelated films ("Juno" also returns *Storming Juno*). Prefer `--imdb` when you know the id. If nothing comes back, retry without the year, with an alternate title (*Dune* 2021 is listed as *Dune: Part One*), or by IMDb id. For a show, try `"<Show> S04"`, then the show name alone. One query for the show name lists every season it has.
@@ -77,7 +77,7 @@ AVC is preferred over HEVC because every client direct-plays it, and the Compact
 1. **English subtitles** (checked in Step 4). A candidate with them beats one without.
 2. **Size**, larger first. For the same title and runtime, size is bitrate, and the higher-bitrate remux wins. For a show, compare packs covering the same episodes.
 3. **Seeders**. A large release with 1-2 seeders can take days. If the size gap is small (<10%), prefer the one that will actually finish.
-4. **Freeleech** (`free`, `no-ratio`, `50%` …) breaks ties. It doesn't count against ratio.
+4. **Freeleech** (`free`, `no-ratio`, `50%` …) breaks ties. Less of the download counts against ratio.
 
 **Shows:** prefer one **season pack** over individual episodes. Take a complete-series pack only if the user wants every season.
 
@@ -99,19 +99,34 @@ If the top candidate has no English subtitles, check the next one in the same ti
 
 `hdt details <id> --raw` prints the page HTML, for when the text dump looks wrong.
 
-## Step 5: Decide, or ask
+## Step 5: Check the ratio
 
-**Go ahead without asking** when the title is unambiguous and the pick is tier 1-3 with English subtitles. Tell the user what you picked and why, in one or two lines (release name, size, seeders, tier).
+Before fetching anything, check what the pick does to the account's ratio:
+
+```sh
+hdt status --size <size_bytes> [--freeleech <freeleech>]   # both from the search row; omit --freeleech when it is null
+```
+
+It prints the ratio, rank and `headroom_bytes` (how much can still count against ratio), and with `--size`, the `projected_ratio` after this download. It exits **3** when the projection falls below the floor, 2.10.
+
+The floor protects the **HD Monster** rank, which the site keeps only while ratio stays above 2.00 and drops automatically below it (rules.php, Ranks). The site's own minimum is far lower: at 0.70 or less, with over 50 GB downloaded, it sends two 3-day warnings and then disables the account. So falling under 2.10 is a rank question, not an emergency. It is the user's call, never yours.
+
+Only the counted share of a freeleech download costs ratio (`50%` counts half), so a freeleech pick can pass where a full-price one would not. That is a reason to mention freeleech when comparing candidates, not to swap a better release for it on your own.
+
+## Step 6: Decide, or ask
+
+**Go ahead without asking** when the title is unambiguous, the pick is tier 1-3 with English subtitles, and `hdt status` passed. Tell the user what you picked and why, in one or two lines (release name, size, seeders, tier).
 
 **Ask first** when:
 - the title or year is ambiguous (Step 1)
 - the best match is tier 4-5, or has no English subtitles
 - the best match has fewer than 2 seeders
 - it's bigger than the free space `managing-transmission` reports, or more than ~100 GB
+- `hdt status` exited 3. Give the current and projected ratio, and say what would keep it above the floor: a freeleech alternative, or the user exchanging bonus points for upload credit on the site (`bonus_points` is in the output; don't do the exchange yourself)
 
-When asking, list the top 3 candidates with release name, size, seeders and tier.
+When asking, list the top 3 candidates with release name, size, seeders, tier and freeleech.
 
-## Step 6: Fetch and hand off
+## Step 7: Fetch and hand off
 
 ```sh
 hdt download <id>        # prints the saved path: ~/.cache/hd-torrents/torrents/<id>.torrent
@@ -121,7 +136,7 @@ Then follow **managing-transmission** to add it and wait for it, and **adding-me
 
 ## Ground rules
 
-- **This is a private tracker with ratio rules.** Every download costs ratio, and HDT expects at least 0.7 ratio or 2 days of seeding per torrent. Don't download speculatively ("grab both and see which is better"). Pick one.
+- **This is a private tracker with ratio rules.** Every download costs ratio (Step 5). There is no per-torrent seed-time rule, only the overall ratio, so seeding is how the ratio is earned back. Don't download speculatively ("grab both and see which is better"). Pick one.
 - **Never remove or stop a torrent** from this tracker once added. Jellyfin's Original version is a symlink into it, and it has to keep seeding. See managing-transmission.
 - Don't change account settings on the site, and don't hit it in tight loops. A search per query variant is fine. Scraping every result's details page is not.
 - If `hdt` stops parsing results while the site plainly has them (search returns nothing for a title you can see in a browser), the markup has changed. Run `hdt details <id> --raw` / look at the search HTML, and fix `nixos-configurations/ns1010301/bin/hdt.py` in cjlarose/nix-configurations. Don't hand-scrape around it. The site's HTML leaves table rows unclosed, which is why `hdt` parses with lxml. A strict parser silently returns only the first result.
