@@ -193,9 +193,9 @@ in
       default = null;
       description = ''
         The git-surgeon package to install. Carries the CLI at bin/git-surgeon
-        and upstream's skill at share/git-surgeon/skills/git-surgeon/SKILL.md
-        (note the plural `skills/` -- gh-stack and lavish-axi both use a singular
-        `skill/`). Required when gitSurgeon.enable is set.
+        and upstream's skill at share/skills/git-surgeon/git-surgeon/SKILL.md
+        (a different shape from gh-stack and lavish-axi, which both use
+        share/<tool>/skill/SKILL.md). Required when gitSurgeon.enable is set.
       '';
     };
 
@@ -331,11 +331,11 @@ in
         home.packages = [ cfg.gitSurgeon.package ];
       }
 
-      # Upstream nests its skill one level deeper than the other two tools we
-      # read a SKILL.md out of: share/git-surgeon/skills/<name>/SKILL.md, not
+      # Upstream lays its skill out differently from the other two tools we
+      # read a SKILL.md out of: share/skills/git-surgeon/<name>/SKILL.md, not
       # share/<tool>/skill/SKILL.md. Irrelevant to where it lands.
       (installSkill "git-surgeon"
-        "${cfg.gitSurgeon.package}/share/git-surgeon/skills/git-surgeon/SKILL.md")
+        "${cfg.gitSurgeon.package}/share/skills/git-surgeon/git-surgeon/SKILL.md")
     ]))
 
     # --- tuicr ---------------------------------------------------------------
