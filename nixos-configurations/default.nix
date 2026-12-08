@@ -1,8 +1,10 @@
 {
   nixpkgs-26-05,
+  nixpkgs-26-11,
   sharedOverlays,
   additionalPackages,
   home-manager-26-05,
+  home-manager-26-11,
   pce,
   impermanence,
   disko,
@@ -118,12 +120,12 @@ let
       };
       modules = [ ./splitpro ];
     };
-    "ns1010301" = nixpkgs-26-05.lib.nixosSystem {
+    "ns1010301" = nixpkgs-26-11.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
         inherit sharedOverlays additionalPackages impermanence disko determinate nix-minecraft microvm picktrace-nix-configurations cjlarose-llm-wiki cjlarose-home-manager-modules harness-config self;
-        nixpkgs = nixpkgs-26-05;
-        home-manager = home-manager-26-05;
+        nixpkgs = nixpkgs-26-11;
+        home-manager = home-manager-26-11;
         stateVersion = "25.11";
         system = "x86_64-linux";
       };

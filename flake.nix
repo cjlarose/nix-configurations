@@ -5,6 +5,9 @@
     nixpkgs-26-05 = {
       url = "github:nixos/nixpkgs/nixos-26.05";
     };
+    nixpkgs-26-11 = {
+      url = "github:nixos/nixpkgs/nixos-26.11";
+    };
     nixpkgs-unstable = {
       url = "github:nixos/nixpkgs/nixpkgs-unstable";
     };
@@ -36,6 +39,10 @@
     home-manager-26-05 = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs-26-05";
+    };
+    home-manager-26-11 = {
+      url = "github:nix-community/home-manager/release-26.11";
+      inputs.nixpkgs.follows = "nixpkgs-26-11";
     };
     tfenv = {
       url = "github:cjlarose/tfenv-nix";
@@ -150,10 +157,12 @@
     determinate,
     disko,
     home-manager-26-05,
+    home-manager-26-11,
     impermanence,
     intranetHosts,
     nix-minecraft,
     nixpkgs-26-05,
+    nixpkgs-26-11,
     nixpkgs-unstable,
     pce,
     self,
@@ -217,7 +226,7 @@
     in {
       nixosConfigurations = (
         import ./nixos-configurations {
-          inherit nixpkgs-26-05 sharedOverlays additionalPackages home-manager-26-05 pce impermanence disko determinate nix-minecraft microvm hermes-agent picktrace-nix-configurations cjlarose-llm-wiki cjlarose-home-manager-modules harness-config self;
+          inherit nixpkgs-26-05 nixpkgs-26-11 sharedOverlays additionalPackages home-manager-26-05 home-manager-26-11 pce impermanence disko determinate nix-minecraft microvm hermes-agent picktrace-nix-configurations cjlarose-llm-wiki cjlarose-home-manager-modules harness-config self;
         }
       );
 
