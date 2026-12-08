@@ -651,11 +651,11 @@
         "superpowers": "superpowers"
       },
       "locked": {
-        "lastModified": 1791244401,
-        "narHash": "sha256-WA0qpn7JnI0lxqeh2miIP8XaWHK6tCVLGAlNxe5Q1GU=",
+        "lastModified": 1796754857,
+        "narHash": "sha256-oXLBW3ja9xsQeiG4Xlm95kdvfEubCNZFULt/vZIztqE=",
         "owner": "cjlarose",
         "repo": "harness-config.nix",
-        "rev": "8a4fa51ef529bace221637ba5434dc615306e8bd",
+        "rev": "bf60bd35c9ab62a405b356ac521752176971a802",
         "type": "github"
       },
       "original": {
