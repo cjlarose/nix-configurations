@@ -67,6 +67,7 @@ in
 
   imports = [
     home-manager.nixosModules.home-manager
+    (import ../../nixos-modules/nginx-wait-for-address.nix "100.66.120.5")
   ];
 
   networking = {
@@ -201,24 +202,14 @@ in
         autoindex on;
       '';
     };
-    # tailscaled signals readiness (Type=notify) ~2 s before it assigns
-    # 100.66.120.5 to tailscale0, so ordering after tailscaled.service alone
-    # isn't enough: on boot `nginx -t` failed with "bind() ... (99: Cannot
-    # assign requested address)" and only systemd's 10 s Restart= recovered it.
-    # Wait (up to 60 s) for the address before the config test runs.
-    preStart = ''
-      for _ in $(seq 60); do
-        [ -n "$(${pkgs.iproute2}/bin/ip -4 -o addr show to 100.66.120.5)" ] && break
-        sleep 1
-      done
-    '';
   };
 
   # nginx binds a fixed tailnet IP and reads its root (under /var/lib/hermes) +
   # ACME-managed certs (/var/lib/acme) off virtiofs shares that mount *after*
   # system activation on this microvm (the activation-before-mount gotcha). Order
   # nginx and the per-cert ACME units after the mounts exist and after tailscaled
-  # has started (preStart above waits for the address itself).
+  # has started (nginx-wait-for-address, imported above, waits for the address
+  # itself).
   systemd.services.nginx = {
     after = [ "tailscaled.service" ];
     wants = [ "tailscaled.service" ];
