@@ -17,7 +17,7 @@
 #
 # /var/lib/nixos and /var/log are in nixpkgs' pathsNeededForBoot, so
 # impermanence bind-mounts them in the initrd, before activation creates users.
-{ ... }:
+{ options, ... }:
 {
   environment.persistence."/persistence" = {
     directories = [
@@ -32,8 +32,15 @@
   };
 
   # The journal now lands on /persistence, which is 4 GB on cache; cap it
-  # explicitly rather than rely on journald's percentage default.
-  services.journald.extraConfig = ''
-    SystemMaxUse=500M
-  '';
+  # explicitly rather than rely on journald's percentage default. 26.11
+  # replaced extraConfig with settings, which 26.05 doesn't have; drop the
+  # extraConfig branch once no impermanence host is on 26.05.
+  services.journald =
+    if options.services.journald ? settings
+    then { settings.Journal.SystemMaxUse = "500M"; }
+    else {
+      extraConfig = ''
+        SystemMaxUse=500M
+      '';
+    };
 }

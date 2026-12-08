@@ -46,11 +46,11 @@
     additionalPackages.${system}.trueColorTest
   ];
 
-  programs.git.userName = "Christopher La Rose";
-  programs.git.userEmail = "cjlarose@gmail.com";
+  programs.git.settings.user.name = "Christopher La Rose";
+  programs.git.settings.user.email = "cjlarose@gmail.com";
   # gh is configured with git_protocol = ssh (see dev-tools), but anything else
   # handing out an https github URL still gets rewritten here.
-  programs.git.extraConfig = {
+  programs.git.settings = {
     "url \"ssh://git@github.com/\"".insteadOf = "https://github.com/";
   };
 

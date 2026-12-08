@@ -23,10 +23,8 @@ in {
 
     programs.git = {
       enable = true;
-      aliases = {
-        switchoc = "!f() { git switch $1 2>/dev/null || git switch -c $1; }; f";
-      };
-      extraConfig = {
+      settings = {
+        alias.switchoc = "!f() { git switch $1 2>/dev/null || git switch -c $1; }; f";
         color.ui = true;
         commit.verbose = true;
         diff.tool = "nvr";
@@ -52,9 +50,11 @@ in {
         # touch.
         "docs/superpowers"
       ];
-      delta = {
-        enable = true;
-      };
+    };
+
+    programs.delta = {
+      enable = true;
+      enableGitIntegration = true;
     };
   };
 }
