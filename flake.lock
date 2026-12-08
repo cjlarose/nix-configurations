@@ -1083,7 +1083,7 @@
       "inputs": {
         "nixpkgs": [
           "picktrace-nix-configurations",
-          "nixpkgs-25-11"
+          "nixpkgs-26-05"
         ],
         "spectrum": "spectrum_2"
       },
@@ -1295,22 +1295,6 @@
         "owner": "NixOS",
         "repo": "nixpkgs",
         "rev": "a62e6edd6d5e1fa0329b8653c801147986f8d446",
-        "type": "github"
-      }
-    },
-    "nixpkgs-24-05": {
-      "locked": {
-        "lastModified": 1728500571,
-        "narHash": "sha256-dOymOQ3AfNI4Z337yEwHGohrVQb4yPODCW9MDUyAc4w=",
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "d51c28603def282a24fa034bcb007e2bcb5b5dd0",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nixos",
-        "ref": "nixos-24.05",
-        "repo": "nixpkgs",
         "type": "github"
       }
     },
@@ -1655,7 +1639,6 @@
         "microvm": "microvm_2",
         "nix-darwin-26-05": "nix-darwin-26-05",
         "nixpkgs-23-05": "nixpkgs-23-05",
-        "nixpkgs-24-05": "nixpkgs-24-05",
         "nixpkgs-24-11": "nixpkgs-24-11",
         "nixpkgs-25-11": "nixpkgs-25-11",
         "nixpkgs-26-05": "nixpkgs-26-05_2",
@@ -1665,11 +1648,11 @@
         "tuicr": "tuicr"
       },
       "locked": {
-        "lastModified": 1795638668,
-        "narHash": "sha256-3iOg+e1O8NHTO9oj7ooMWLJHNSlRp8XhsCuVXhBtuxU=",
+        "lastModified": 1796689520,
+        "narHash": "sha256-GxmUGrveG9tPHNS/3JSDAyFZWOUd2eYFKbfW/uAfte0=",
         "ref": "refs/heads/main",
-        "rev": "c3b106dc1d6a80803e0e9a42c96d0817456bc33b",
-        "revCount": 544,
+        "rev": "0ebf9246c9a6b3ae2f36eacb494bd7d5eb3e2d88",
+        "revCount": 546,
         "type": "git",
         "url": "ssh://git@github.com/picktrace/nix-configurations"
       },
