@@ -1,6 +1,7 @@
 { nixpkgs, sharedOverlays, stateVersion, system, additionalPackages, pkgs, config, lib, ... }: {
   imports = [
     ./hardware-configuration.nix
+    (import ../../nixos-modules/nginx-wait-for-address.nix "100.68.229.121")
   ];
 
   networking = {
@@ -208,24 +209,13 @@
         };
       };
     };
-    # tailscaled signals readiness (Type=notify) ~2 s before it assigns
-    # 100.68.229.121 to tailscale0, so ordering after tailscaled.service alone
-    # isn't enough: on boot `nginx -t` failed with "bind() ... (99: Cannot
-    # assign requested address)" and only systemd's 10 s Restart= recovered it.
-    # Wait (up to 60 s) for the address before the config test runs.
-    preStart = ''
-      for _ in $(seq 60); do
-        [ -n "$(${pkgs.iproute2}/bin/ip -4 -o addr show to 100.68.229.121)" ] && break
-        sleep 1
-      done
-    '';
   };
 
   # nginx binds a fixed tailnet IP (100.68.229.121) and reads its ACME certs
   # off the impermanence-persisted /var/lib/acme bind mount, so order it after
-  # tailscaled has started (preStart above waits for the address itself) and
-  # after the persist mount exists. The per-cert ACME unit likewise needs
-  # /var/lib/acme.
+  # tailscaled has started (nginx-wait-for-address, imported above, waits for
+  # the address itself) and after the persist mount exists. The per-cert ACME
+  # unit likewise needs /var/lib/acme.
   systemd.services.nginx = {
     after = [ "tailscaled.service" ];
     wants = [ "tailscaled.service" ];
