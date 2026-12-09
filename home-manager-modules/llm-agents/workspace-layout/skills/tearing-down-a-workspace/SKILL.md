@@ -56,15 +56,6 @@ retry.
   reads as perfectly clean and would be deleted wholesale.
 - Run it from the worktree's source repo under `~/repos`.
 - `rmdir` the workspace, so leftovers surface instead of being deleted silently.
-- The herdr space is closed for you — `remove-workspace.sh` finds the space
-  whose `identity_cwd` is this workspace and closes that one by ID, never a
-  space matched by label. If it cannot read herdr's session file, or the format
-  is not what it expects, it says so and closes nothing. Nothing prunes it
-  otherwise.
-
-One case it will not do for you: if the space being torn down is the one the
-script is *running in*, it says so and leaves it open, because closing it kills
-the pane mid-teardown. Move to another space and close it by hand.
 
 ## The source repos are now behind
 
@@ -95,4 +86,3 @@ still exists, so remove it first.)
 - Treating post-squash local-only commits as unpushed work and refusing forever.
 - Checking against a stale tracking ref — fetch **every** remote first;
   `@{u}..HEAD` trusts one possibly-stale ref and is meaningless with no upstream.
-- Deleting the directory while the herdr space still has panes cwd'd into it.

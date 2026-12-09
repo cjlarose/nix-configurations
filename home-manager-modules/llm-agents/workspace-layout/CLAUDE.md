@@ -51,12 +51,14 @@ A task gets one directory holding one linked worktree per repo it touches:
 
     ~/workspaces/<task>/<repo>
 
-A task spanning several repos is one directory, one herdr space, one cwd — that
-is the point of the layout. Adding a second repo mid-task needs no
-restructuring.
+A task spanning several repos is one directory — that is the point of the
+layout. Adding a second repo mid-task needs no restructuring.
 
 **Use the `starting-a-workspace` skill** to create one, and the
 `adding-a-repo-to-a-workspace` skill when a task grows another repo mid-flight.
+
+A workspace gets no herdr space of its own. Sessions start from a space rooted
+at `~` and work in the workspace by path, so do not create a space per task.
 
 ### Naming: prefix with the owner only when the workspace is mixed
 
@@ -88,26 +90,6 @@ being left pointing at a path that is gone.
 has, so pull it first. Pulling before the branch exists costs nothing; pulling
 after it has commits on it costs a rebase, or a review against the wrong base.
 
-### herdr
-
-The space is created and closed by the workspace skills' own scripts, so there
-is nothing to look up for either. **Use the `herdr` skill** for everything else
-— splitting panes, starting agents — and do not improvise those from memory; the
-installed binary is the authority and that skill knows its current syntax.
-
-herdr will not invent topology on its own: by default it starts an agent in a
-sibling pane in the *current* tab and cwd. So state the topology explicitly —
-**one space per task, one linked worktree per repo, agents as panes in that
-space.**
-
-**The space's cwd is `~/workspaces/<task>` itself, never a worktree inside it —
-including when the task has only one repo.** A space is bound to its cwd at
-creation time rather than continuously, so a space rooted one level too deep is
-not something you can cd your way out of; it has to be recreated. The
-single-worktree case is where the temptation lives, and it is exactly the case
-that changes: a task that grows a second owner has every worktree renamed
-underneath it, moving the directory such a space was pointed at.
-
 ### Tearing down
 
 Tear down when the work has landed — and "landed" is not what `git branch
@@ -117,9 +99,7 @@ wrong ones. **Use the `tearing-down-a-workspace` skill**, which runs the tests
 that catch those.
 
 Removal itself goes through `git worktree remove`, never `rm -rf`: it refuses
-when the tree is dirty, so teardown doubles as a safety check. The herdr space
-goes with it — the skill's script closes it, except when it is the space the
-script is running in, which it leaves open rather than killing its own pane.
+when the tree is dirty, so teardown doubles as a safety check.
 
 Landing the work is also what makes the `~/repos` repos it came from stale, so
 teardown fast-forwards them where it safely can. That is the one moment the
