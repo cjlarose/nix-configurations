@@ -126,11 +126,11 @@
     "cjlarose-home-manager-modules": {
       "locked": {
         "dir": "home-manager-modules",
-        "lastModified": 1788236676,
-        "narHash": "sha256-46p2p1z4I4Qn/IjuyXR+mEZ4Q2rXcR65uQ1ozdCWSC8=",
+        "lastModified": 1796844877,
+        "narHash": "sha256-jV7HAe7nh28+OYYrkIDf5sZ//xKLNohvFd54I+TsrFM=",
         "ref": "refs/heads/main",
-        "rev": "966b551c5f0164a4b7383517374e05266c729cb2",
-        "revCount": 1258,
+        "rev": "c57093fa6818ae87247573d0d516f9d0a7c46c4b",
+        "revCount": 1369,
         "type": "git",
         "url": "ssh://git@github.com/cjlarose/nix-configurations"
       },
@@ -1685,11 +1685,11 @@
         "tuicr": "tuicr"
       },
       "locked": {
-        "lastModified": 1796689520,
-        "narHash": "sha256-GxmUGrveG9tPHNS/3JSDAyFZWOUd2eYFKbfW/uAfte0=",
+        "lastModified": 1796845377,
+        "narHash": "sha256-g2DAQWguRaQGJfqxQhW7C/rBiyQIwXiq3VFnpkbkSSI=",
         "ref": "refs/heads/main",
-        "rev": "0ebf9246c9a6b3ae2f36eacb494bd7d5eb3e2d88",
-        "revCount": 546,
+        "rev": "43a044f71a42a97550bfffa0b79b2b502fa3a58c",
+        "revCount": 548,
         "type": "git",
         "url": "ssh://git@github.com/picktrace/nix-configurations"
       },
