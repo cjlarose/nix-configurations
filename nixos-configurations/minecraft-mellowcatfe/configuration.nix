@@ -89,7 +89,12 @@
         mods = "${modpack}/mods";
       };
       files = let modpack = additionalPackages.${system}.minecraft-modpack; in {
-        "server-icon.png" = ./server-icon.png;
+        # builtins.path, not the bare ./server-icon.png: inside a flake the
+        # literal resolves into the whole flake's source path, so every
+        # commit to this repo changed the server unit and made each switch
+        # report microvm@minecraft-mellowcatfe as changed. builtins.path gives
+        # the icon a store path of its own, keyed on its contents.
+        "server-icon.png" = builtins.path { path = ./server-icon.png; name = "server-icon.png"; };
         "config/aether-common.toml" = "${modpack}/config/aether-common.toml";
         "config/amendments-common.json" = "${modpack}/config/amendments-common.json";
         "config/archers/items_v2.json" = "${modpack}/config/archers/items_v2.json";
