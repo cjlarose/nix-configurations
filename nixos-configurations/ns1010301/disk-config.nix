@@ -36,6 +36,47 @@
       };
     };
 
+    # Periodic snapshots of the datasets holding hand-made state. Home
+    # directories hold workspaces, and workspaces hold files git never tracks
+    # -- ignored specs, plans, runbooks -- so a teardown that misjudges them
+    # deletes the only copy; on 2026-12-09 that happened and recovery meant
+    # replaying session transcripts. pt-docker-cjlarose's home runs the same
+    # workspace layout for the picktrace user. /persistence changes rarely and
+    # mostly by deploy, so it gets daily snapshots only.
+    #
+    # Retention is kept short because the pool runs near 90% full and every
+    # snapshot pins whatever its dataset has since deleted or rewritten. The
+    # restic jobs' own daily-<date> snapshots on the hermes and minecraft
+    # datasets are separate; sanoid only prunes its autosnap_* ones.
+    #
+    # Restore a file from <mountpoint>/.zfs/snapshot/<name>/..., or list them
+    # with `zfs list -t snapshot <dataset>`. For the guest's home that is
+    # /var/lib/microvms/pt-docker-cjlarose/home/.zfs on the host.
+    services.sanoid = {
+      enable = true;
+      templates = {
+        workspaces = {
+          autosnap = true;
+          autoprune = true;
+          hourly = 24;
+          daily = 14;
+          monthly = 3;
+        };
+        daily-only = {
+          autosnap = true;
+          autoprune = true;
+          hourly = 0;
+          daily = 14;
+          monthly = 3;
+        };
+      };
+      datasets = {
+        "tank/home".useTemplate = [ "workspaces" ];
+        "tank/microvms/pt-docker-cjlarose/home".useTemplate = [ "workspaces" ];
+        "tank/persistence".useTemplate = [ "daily-only" ];
+      };
+    };
+
     disko = {
       enableConfig = false; # disable setting filesystems.* automatically
       extraRootModules = [ "zfs" ];
