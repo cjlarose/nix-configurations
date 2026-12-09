@@ -63,6 +63,7 @@ for wt in "$ws"/*/; do
 
   branch=$(git rev-parse --abbrev-ref HEAD)
   echo "=== $name  [$branch]"
+  unsafe=0
 
   # 1. Uncommitted work outranks every other question: a clean-looking "landed"
   #    verdict on a dirty tree still throws away edits that were never committed
@@ -71,8 +72,7 @@ for wt in "$ws"/*/; do
     echo "    DIRTY -- uncommitted changes or untracked files:"
     git status --short | sed 's/^/      /'
     echo "    VERDICT: NOT SAFE. Commit, stash or discard deliberately first."
-    status=1
-    continue
+    unsafe=1
   fi
 
   # 1b. A nested worktree is invisible to every check above. `git status` does
@@ -89,9 +89,33 @@ for wt in "$ws"/*/; do
     echo "    VERDICT: NOT SAFE. Removing this worktree deletes those wholesale,"
     echo "      ignored-but-real files included. Tear them down first, from"
     echo "      whichever repo each belongs to."
-    status=1
-    continue
+    unsafe=1
   fi
+
+  # 1c. Ignored files are the same blind spot as 1b, wider. `git status` does
+  #     not list them and `git worktree remove` deletes them without a word --
+  #     and what ends up ignored is often the work product that never belonged
+  #     in a commit: design specs and plans under a globally ignored
+  #     docs/superpowers, runbooks drafted in .lavish/. A landed verdict says
+  #     nothing about any of it. Only what is known to be regenerable passes:
+  #     nix build links, dependency and direnv caches, mock-PR review scratch,
+  #     and .claude/worktrees (1b's business).
+  ignored=$(git ls-files --others --ignored --exclude-standard 2>/dev/null \
+    | grep -v -E '^(result(-[^/]*)?|\.claude/worktrees/.*|(.*/)?node_modules/.*|\.direnv/.*|\.lavish/review-[^/]+/.*)$' \
+    | head -21)
+  if [ -n "$ignored" ]; then
+    echo "    IGNORED FILES -- git does not track them, and removing the worktree deletes them:"
+    printf '%s\n' "$ignored" | head -20 | sed 's/^/      /'
+    [ "$(printf '%s\n' "$ignored" | wc -l)" -le 20 ] || echo "      ..."
+    echo "    VERDICT: NOT SAFE. Keep what matters somewhere outside the workspace,"
+    echo "      or confirm it is disposable."
+    unsafe=1
+  fi
+
+  # Every problem above is reported before stopping, not just the first: the
+  # user is asked once, and a list that stops at the first problem would have
+  # them approve a deletion without seeing the rest of what it takes.
+  [ "$unsafe" = 0 ] || { status=1; continue; }
 
   # Fetch every remote, not just origin: the landed-ness tests below compare
   # against remote refs, and a stale ref answers about the past.

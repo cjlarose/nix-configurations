@@ -41,10 +41,10 @@ Once the work has landed, run `remove-workspace.sh` without asking — that is
 the default, not an offer to make. A SAFE verdict means nothing is lost.
 
 When it refuses, something would be lost. Show the user the verdicts —
-which files are uncommitted or untracked, which nested worktrees, which commits
-no test proved landed — and ask. Re-run with `--force` only on their yes:
-`--force` skips the check, which makes it a decision that the work is
-disposable, not a retry.
+which files are uncommitted, untracked or ignored, which nested worktrees, which
+loose files in the workspace root, which commits no test proved landed — and
+ask. Re-run with `--force` only on their yes: `--force` skips the check, which
+makes it a decision that the work is disposable, not a retry.
 
 ## Reading the verdicts
 
@@ -52,6 +52,13 @@ disposable, not a retry.
   no remote are *expected* after a squash or rebase; they are not lost work.
 - **DIRTY** — uncommitted or untracked files. Resolve deliberately; never
   `git stash` (`refs/stash` is one global stack shared across worktrees).
+- **IGNORED FILES** — files git ignores, which `git status` never shows and
+  `git worktree remove` deletes silently. This is where specs, plans and
+  runbooks tend to live (`docs/superpowers` is ignored globally, `.lavish/`
+  per repo). Only known-regenerable paths pass: `result` links,
+  `node_modules`, `.direnv`, and mock-PR review directories
+  (`.lavish/review-*/`).
+- **NESTED WORKTREES** — a worktree under `.claude/worktrees/`; see below.
 - **REVIEW BY HAND** — no test proved it landed. That is **not** proof it did
   not. Compare subjects against the default branch and check whether the code it
   adds is already there, then decide.
@@ -60,7 +67,8 @@ disposable, not a retry.
 
 - `git worktree remove`, never `rm -rf` — git prunes its own admin files, and it
   refuses a worktree with modified or untracked files. It does **not** refuse
-  IGNORED ones, which is why `check-landed.sh` looks for nested worktrees
+  IGNORED ones, which is why `check-landed.sh` lists ignored files and looks for
+  nested worktrees
   separately: `.claude/worktrees/` is ignored, so a worktree containing one
   reads as perfectly clean and would be deleted wholesale.
 - Run it from the worktree's source repo under `~/repos`.
