@@ -55,5 +55,15 @@
       mountPoint = "/var/lib/nixos";
       proto = "virtiofs";
     }
+    {
+      # The guest root is tmpfs, so without this share /var/log is empty on
+      # every boot and the persistent journal only ever holds the current one.
+      # Like /var/lib/nixos it is in nixpkgs' pathsNeededForBoot, so it
+      # mounts in the initrd.
+      tag = "persist-log";
+      source = "log";
+      mountPoint = "/var/log";
+      proto = "virtiofs";
+    }
   ];
 }

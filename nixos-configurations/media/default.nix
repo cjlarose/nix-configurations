@@ -19,7 +19,10 @@
 
   microvm.volumes = [
     {
-      image = "docker.img";
+      # On its own dataset, tank/microvms/<guest>/docker, which the host mounts
+      # at docker/. The guest state directory itself is on the host's rolled-back
+      # root, so an image there was recreated empty on every host boot.
+      image = "docker/docker.img";
       mountPoint = "/var/lib/docker";
       size = 65536; # 64 GiB
       fsType = "xfs";
@@ -106,6 +109,16 @@
       tag = "persist-media";
       source = "media";
       mountPoint = "/persistence/media";
+      proto = "virtiofs";
+    }
+    {
+      # The guest root is tmpfs, so without this share /var/log is empty on
+      # every boot and the persistent journal only ever holds the current one.
+      # Like /var/lib/nixos it is in nixpkgs' pathsNeededForBoot, so it
+      # mounts in the initrd.
+      tag = "persist-log";
+      source = "log";
+      mountPoint = "/var/log";
       proto = "virtiofs";
     }
   ];
