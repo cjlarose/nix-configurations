@@ -95,9 +95,9 @@ after it has commits on it costs a rebase, or a review against the wrong base.
 **Tear down as soon as the work lands, without being asked**: right after you
 merge a branch or see its pull request merged, and whenever refreshing a repo
 reports a workspace whose pull request has merged. If teardown refuses because
-something would be lost — uncommitted or untracked files, a nested worktree,
-commits no test proves landed — show the user exactly what, and delete only
-once they confirm.
+something would be lost — uncommitted, untracked or ignored files, a nested
+worktree, loose files in the workspace root, commits no test proves landed —
+show the user exactly what, and delete only once they confirm.
 
 "Landed" is not what `git branch --merged` says. Ancestry misses every
 squash-merge, rebase and cherry-pick, so it reports shipped branches as

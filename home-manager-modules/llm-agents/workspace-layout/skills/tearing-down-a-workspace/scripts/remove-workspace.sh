@@ -89,12 +89,36 @@ for wt in "$ws"/*/; do
     status=1
     continue
   fi
+
+  # Under --force the user has confirmed everything in here is disposable, so
+  # removal has to actually finish. A nested worktree (.claude/worktrees/) goes
+  # first, from ITS source repo, so that repo is not left with an entry for a
+  # path that is gone; then `worktree remove --force`, which plain `remove`
+  # would refuse over the very untracked files the user just agreed to lose.
+  if [ "$force" = 1 ]; then
+    while IFS= read -r nwt; do
+      nsrc=$(git -C "$nwt" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+      nbr=$(git -C "$nwt" rev-parse --abbrev-ref HEAD 2>/dev/null)
+      if [ "$dry" = 1 ]; then
+        echo "would: git -C $nsrc worktree remove --force $nwt"
+      elif [ -n "$nsrc" ] && git -C "$nsrc" worktree remove --force "$nwt"; then
+        echo "removed nested worktree: ${nwt#"$wt"/}"
+        [ -n "$nbr" ] && [ "$nbr" != "HEAD" ] && { left_src+=("$nsrc"); left_branch+=("$nbr"); }
+      else
+        echo "FAILED to remove nested worktree $nwt" >&2
+        status=1
+      fi
+    done < <(find "$wt" -mindepth 2 -name .git -printf '%h\n' 2>/dev/null | sort -r)
+  fi
+
   if [ "$dry" = 1 ]; then
-    echo "would: git -C $src worktree remove $wt"
+    echo "would: git -C $src worktree remove $([ "$force" = 1 ] && echo '--force ')$wt"
     [ "$force" = 1 ] || { [ -n "$br" ] && [ "$br" != "HEAD" ] && echo "would: git -C $src branch -D $br, and delete its remote branch unless that has newer commits"; }
     continue
   fi
-  if git -C "$src" worktree remove "$wt"; then
+  remove_args=()
+  [ "$force" = 1 ] && remove_args=(--force)
+  if git -C "$src" worktree remove "${remove_args[@]}" "$wt"; then
     echo "removed: $(basename "$wt")"
     [ -n "$br" ] && [ "$br" != "HEAD" ] && { left_src+=("$src"); left_branch+=("$br"); }
   else
@@ -104,11 +128,27 @@ for wt in "$ws"/*/; do
 done
 
 if [ "$dry" = 1 ]; then
+  if [ "$force" = 1 ]; then
+    for e in "$ws"/* "$ws"/.[!.]*; do
+      [ -e "$e" ] && ! [ -e "$e/.git" ] && echo "would: rm -r $e"
+    done
+  fi
   echo "would: rmdir $ws"
   exit 0
 fi
 
 [ "$status" = 0 ] || { echo "left $ws in place -- some worktrees survived." >&2; exit 1; }
+
+# Whatever is left is not a worktree: notes, screenshots, scratch directories
+# in the workspace root. check-landed.sh already listed them, so under --force
+# the user has seen and confirmed them; remove each by name and say so.
+# Without --force, nothing reaches here unless the root was empty.
+if [ "$force" = 1 ]; then
+  for e in "$ws"/* "$ws"/.[!.]*; do
+    [ -e "$e" ] || continue
+    rm -r -- "$e" && echo "removed: ${e#"$ws"/}"
+  done
+fi
 
 # rmdir, never rm -rf: it fails loudly if anything unexpected is still in there
 # (a stray file, a worktree that was never git's to begin with) instead of
