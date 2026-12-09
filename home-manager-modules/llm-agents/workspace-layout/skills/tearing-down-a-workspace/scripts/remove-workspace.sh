@@ -41,8 +41,8 @@ else
   if ! "$here/check-landed.sh" "$ws"; then
     echo
     echo "REFUSING to remove $ws -- see the verdicts above."
-    echo "Resolve them, or re-run with --force if you have decided the work is"
-    echo "genuinely disposable. --force is a decision, not a retry."
+    echo "Something here would be lost. Show the user what, and re-run with --force"
+    echo "only once they confirm it is disposable. --force is a decision, not a retry."
     exit 1
   fi
   echo
@@ -91,6 +91,7 @@ for wt in "$ws"/*/; do
   fi
   if [ "$dry" = 1 ]; then
     echo "would: git -C $src worktree remove $wt"
+    [ "$force" = 1 ] || { [ -n "$br" ] && [ "$br" != "HEAD" ] && echo "would: git -C $src branch -D $br"; }
     continue
   fi
   if git -C "$src" worktree remove "$wt"; then
@@ -165,15 +166,25 @@ fi
 
 # Branches outlive their worktrees, and the obvious cleanup runs into the same
 # ancestry blind spot the landed check exists to work around: `git branch -d`
-# refuses a squash-merged branch as "not fully merged". Print the -D commands
-# rather than running them -- the check above is what justifies -D, and a script
-# that force-deletes branches on its own is one --force away from doing it
-# without that justification.
+# refuses a squash-merged branch as "not fully merged". The landed check above
+# is the evidence -d cannot see, so -D is justified -- but only when that check
+# actually ran. Under --force nothing proved the branch landed, so its commits
+# are the last copy of the work and the branch is kept.
 if [ ${#left_branch[@]} -gt 0 ]; then
   echo
-  echo "Branches left behind. The landed check above is what justifies -D here;"
-  echo "-d will refuse anything that landed by squash. Run these deliberately:"
-  for i in "${!left_branch[@]}"; do
-    echo "    git -C ${left_src[$i]} branch -D ${left_branch[$i]}"
-  done
+  if [ "$force" = 1 ]; then
+    echo "Branches kept -- --force skipped the landed check, so nothing proves"
+    echo "their commits exist anywhere else. Delete them once you are sure:"
+    for i in "${!left_branch[@]}"; do
+      echo "    git -C ${left_src[$i]} branch -D ${left_branch[$i]}"
+    done
+  else
+    for i in "${!left_branch[@]}"; do
+      if git -C "${left_src[$i]}" branch -D "${left_branch[$i]}" >/dev/null 2>&1; then
+        echo "deleted branch: ${left_branch[$i]} (in ${left_src[$i]})"
+      else
+        echo "could not delete branch ${left_branch[$i]} in ${left_src[$i]}" >&2
+      fi
+    done
+  fi
 fi

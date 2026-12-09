@@ -92,11 +92,17 @@ after it has commits on it costs a rebase, or a review against the wrong base.
 
 ### Tearing down
 
-Tear down when the work has landed — and "landed" is not what `git branch
---merged` says. Ancestry misses every squash-merge, rebase and cherry-pick, so
-it reports shipped branches as unmerged and invites you to keep or delete the
-wrong ones. **Use the `tearing-down-a-workspace` skill**, which runs the tests
-that catch those.
+**Tear down as soon as the work lands, without being asked**: right after you
+merge a branch or see its pull request merged, and whenever refreshing a repo
+reports a workspace whose pull request has merged. If teardown refuses because
+something would be lost — uncommitted or untracked files, a nested worktree,
+commits no test proves landed — show the user exactly what, and delete only
+once they confirm.
+
+"Landed" is not what `git branch --merged` says. Ancestry misses every
+squash-merge, rebase and cherry-pick, so it reports shipped branches as
+unmerged and invites you to keep or delete the wrong ones. **Use the
+`tearing-down-a-workspace` skill**, which runs the tests that catch those.
 
 Removal itself goes through `git worktree remove`, never `rm -rf`: it refuses
 when the tree is dirty, so teardown doubles as a safety check.

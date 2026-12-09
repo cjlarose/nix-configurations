@@ -1,6 +1,6 @@
 ---
 name: tearing-down-a-workspace
-description: Use when a task is finished, abandoned or merged and its ~/workspaces/<task>/ directory should go away — and whenever deciding whether a branch has already landed, whether a worktree still holds unpushed work, or whether a workspace is safe to delete.
+description: Use as soon as a workspace's work has landed — right after merging its branch or pull request, or when refreshing-a-repo reports a workspace whose pull request merged — and when a task is abandoned. Also use whenever deciding whether a branch has already landed, whether a worktree still holds unpushed work, or whether a workspace is safe to delete.
 ---
 
 # Tearing down a workspace
@@ -34,8 +34,17 @@ scripts/remove-workspace.sh <workspace>
 ```
 
 `remove-workspace.sh` runs the check first and refuses anything not SAFE.
-`--force` skips the check: that is a decision that the work is disposable, not a
-retry.
+
+## Don't ask when it's safe, do ask when it isn't
+
+Once the work has landed, run `remove-workspace.sh` without asking — that is
+the default, not an offer to make. A SAFE verdict means nothing is lost.
+
+When it refuses, something would be lost. Show the user the verdicts —
+which files are uncommitted or untracked, which nested worktrees, which commits
+no test proved landed — and ask. Re-run with `--force` only on their yes:
+`--force` skips the check, which makes it a decision that the work is
+disposable, not a retry.
 
 ## Reading the verdicts
 
@@ -76,12 +85,16 @@ squash-merged branch it fails with **"the branch 'x' is not fully merged"** even
 though every line of it is on `origin/main`.
 
 `-D` is the correct answer *once check-landed.sh has said SAFE* — the check is
-the evidence `-d` cannot see. Reaching for `-D` because `-d` complained, without
-that evidence, is how unlanded work disappears. (Both refuse while the worktree
-still exists, so remove it first.)
+the evidence `-d` cannot see — so `remove-workspace.sh` deletes the branches
+of the worktrees it removed. Under `--force` it keeps them and prints the
+`-D` commands instead: nothing proved those commits exist anywhere else, and
+the branch is now their last copy. Reaching for `-D` because `-d`
+complained, without that evidence, is how unlanded work disappears.
 
 ## Common mistakes
 
+- Asking whether to tear down a workspace whose work has landed, or leaving it
+  for later. Removal is the default; only a refusal is a question.
 - Declaring a branch unmerged from `git branch --merged` alone.
 - Treating post-squash local-only commits as unpushed work and refusing forever.
 - Checking against a stale tracking ref — fetch **every** remote first;
