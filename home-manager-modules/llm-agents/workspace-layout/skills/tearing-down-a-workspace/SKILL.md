@@ -43,8 +43,10 @@ the default, not an offer to make. A SAFE verdict means nothing is lost.
 When it refuses, something would be lost. Show the user the verdicts —
 which files are uncommitted, untracked or ignored, which nested worktrees, which
 loose files in the workspace root, which commits no test proved landed — and
-ask. Re-run with `--force` only on their yes: `--force` skips the check, which
-makes it a decision that the work is disposable, not a retry.
+ask. Re-run with `--force` only on their yes. `--force` skips the check and then
+finishes the job: it removes nested worktrees from their own repos, removes
+dirty worktrees, and deletes the loose files in the root. That makes it a
+decision that the work is disposable, not a retry. It keeps the branches.
 
 ## Reading the verdicts
 
