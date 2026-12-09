@@ -91,7 +91,7 @@ for wt in "$ws"/*/; do
   fi
   if [ "$dry" = 1 ]; then
     echo "would: git -C $src worktree remove $wt"
-    [ "$force" = 1 ] || { [ -n "$br" ] && [ "$br" != "HEAD" ] && echo "would: git -C $src branch -D $br"; }
+    [ "$force" = 1 ] || { [ -n "$br" ] && [ "$br" != "HEAD" ] && echo "would: git -C $src branch -D $br, and delete its remote branch unless that has newer commits"; }
     continue
   fi
   if git -C "$src" worktree remove "$wt"; then
@@ -164,6 +164,43 @@ if [ ${#behindstill[@]} -gt 0 ]; then
   printf '    %s\n' "${behindstill[@]}"
 fi
 
+# The pushed copy of a landed branch is clutter on the remote too. Delete it, but
+# only when its tip is contained in the local branch the landed check just
+# approved: anything pushed to it since -- a review fix, someone else's commit --
+# was never checked, and deleting the remote branch would delete that work.
+#
+# The remote is asked directly (ls-remote) rather than trusting the tracking
+# ref: hosts that delete the branch on merge leave origin/<branch> behind until
+# a prune, and a stale ref would also hide commits pushed after the last fetch.
+delete_remote_branch() {
+  local src="$1" br="$2" remote ref tip local_tip
+  remote=$(git -C "$src" config "branch.$br.remote" 2>/dev/null) || remote=origin
+  ref=$(git -C "$src" config "branch.$br.merge" 2>/dev/null) || ref="refs/heads/$br"
+  [ "$remote" != "." ] || return 0
+
+  # Never the default branch, whatever the upstream config says.
+  [ "$ref" != "refs/heads/$(cd "$src" && default_branch)" ] || return 0
+
+  if ! tip=$(git -C "$src" ls-remote --exit-code "$remote" "$ref" 2>/dev/null | cut -f1); then
+    # Exit 2 is "no such ref" -- already deleted, often by the host on merge.
+    # Anything else is a failed ls-remote, which proves nothing either way.
+    git -C "$src" ls-remote --exit-code "$remote" "$ref" >/dev/null 2>&1
+    [ $? = 2 ] || echo "could not ask $remote about ${ref#refs/heads/}; remote branch left alone" >&2
+    return 0
+  fi
+  local_tip=$(git -C "$src" rev-parse --verify --quiet "refs/heads/$br") || return 0
+  if ! git -C "$src" merge-base --is-ancestor "$tip" "$local_tip" 2>/dev/null; then
+    echo "remote branch $remote/${ref#refs/heads/} has commits the local branch does not;"
+    echo "    left alone -- look at them before deleting it."
+    return 0
+  fi
+  if git -C "$src" push --quiet "$remote" --delete "$ref" 2>/dev/null; then
+    echo "deleted remote branch: $remote/${ref#refs/heads/}"
+  else
+    echo "could not delete remote branch $remote/${ref#refs/heads/}" >&2
+  fi
+}
+
 # Branches outlive their worktrees, and the obvious cleanup runs into the same
 # ancestry blind spot the landed check exists to work around: `git branch -d`
 # refuses a squash-merged branch as "not fully merged". The landed check above
@@ -180,6 +217,8 @@ if [ ${#left_branch[@]} -gt 0 ]; then
     done
   else
     for i in "${!left_branch[@]}"; do
+      # Before the local -D, which takes the branch's upstream config with it.
+      delete_remote_branch "${left_src[$i]}" "${left_branch[$i]}"
       if git -C "${left_src[$i]}" branch -D "${left_branch[$i]}" >/dev/null 2>&1; then
         echo "deleted branch: ${left_branch[$i]} (in ${left_src[$i]})"
       else

@@ -91,6 +91,11 @@ of the worktrees it removed. Under `--force` it keeps them and prints the
 the branch is now their last copy. Reaching for `-D` because `-d`
 complained, without that evidence, is how unlanded work disappears.
 
+The pushed branch goes too, unless the remote's copy has commits the local
+branch does not — anything pushed after the landed check is unchecked work, so
+that branch is reported and left alone. A remote branch the host already
+deleted on merge is fine; there is nothing to do.
+
 ## Common mistakes
 
 - Asking whether to tear down a workspace whose work has landed, or leaving it
