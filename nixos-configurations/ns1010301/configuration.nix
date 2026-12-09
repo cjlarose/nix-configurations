@@ -373,6 +373,44 @@
     fsType = "zfs";
   };
 
+  # Each guest's /var/log (the persist-log share), created like the nixos
+  # datasets above:
+  #   zfs create -o mountpoint=legacy -o acltype=posix -o xattr=sa \
+  #     tank/microvms/<guest>/log
+  fileSystems."/var/lib/microvms/pt-docker-cjlarose/log" = {
+    device = "tank/microvms/pt-docker-cjlarose/log";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/minecraft-mellowcatfe/log" = {
+    device = "tank/microvms/minecraft-mellowcatfe/log";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media/log" = {
+    device = "tank/microvms/media/log";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/hermes/log" = {
+    device = "tank/microvms/hermes/log";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/intranet-dns/log" = {
+    device = "tank/microvms/intranet-dns/log";
+    fsType = "zfs";
+  };
+
+  # Docker's block-device image (microvm.volumes "docker/docker.img") for the
+  # guests that run Docker. /var/lib/microvms itself is on tank/root, which
+  # rolls back on every host boot, so the image must live on a dataset of its
+  # own. Same creation command as the share datasets, with /docker.
+  fileSystems."/var/lib/microvms/pt-docker-cjlarose/docker" = {
+    device = "tank/microvms/pt-docker-cjlarose/docker";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media/docker" = {
+    device = "tank/microvms/media/docker";
+    fsType = "zfs";
+  };
+
   services.restic.backups = {
     minecraft-mellowcatfe = {
       initialize = true;
