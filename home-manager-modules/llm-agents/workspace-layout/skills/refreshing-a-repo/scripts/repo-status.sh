@@ -14,6 +14,7 @@
 set -uo pipefail
 
 REPOS_ROOT="${REPOS_ROOT:-$HOME/repos}"
+WORKSPACES_ROOT="${WORKSPACES_ROOT:-$HOME/workspaces}"
 pull=0
 targets=()
 
@@ -54,6 +55,39 @@ default_branch() {
   echo ""
 }
 
+# Workspaces holding a worktree of the current repo whose pull request has
+# merged, so the work they were made for is done and they should be torn down.
+#
+# A merged PR is required, not just the landed tests check-landed.sh runs: a
+# workspace created a minute ago has no commits yet, so its branch is an
+# ancestor of the default branch and passes the ancestry test. Its HEAD must
+# also BE the merged PR's head, so a branch name reused after an old PR merged
+# does not count, and neither does one with commits added since.
+#
+# This only nominates. tearing-down-a-workspace makes the removal decision,
+# and runs its own checks on every worktree in the workspace, not just this
+# repo's.
+merged_ws=()
+find_merged_workspaces() {
+  local slug="$1" wt br head merged
+  command -v gh >/dev/null 2>&1 || return 0
+  while IFS= read -r wt; do
+    # Only ~/workspaces/<task>/<repo>; a worktree nested deeper (.claude/worktrees)
+    # is part of its enclosing workspace, not one of its own.
+    [ "$(dirname "$(dirname "$wt")")" = "$WORKSPACES_ROOT" ] || continue
+    br=$(git -C "$wt" rev-parse --abbrev-ref HEAD 2>/dev/null) || continue
+    [ "$br" != "HEAD" ] || continue
+    head=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || continue
+    if ! merged=$(gh pr list -R "$slug" --head "$br" --state merged \
+                   --json headRefOid --jq '.[].headRefOid' 2>/dev/null); then
+      echo "    (could not ask GitHub whether $br has merged; not nominating $wt)"
+      continue
+    fi
+    printf '%s\n' "$merged" | grep -qx "$head" \
+      && merged_ws+=("$(dirname "$wt")  [$slug $br]")
+  done < <(git worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2)
+}
+
 status=0
 
 for repo in "${targets[@]}"; do
@@ -80,6 +114,8 @@ for repo in "${targets[@]}"; do
 
   db=$(default_branch)
   branch=$(git rev-parse --abbrev-ref HEAD)
+
+  [ "$fetch_ok" = 1 ] && find_merged_workspaces "$name"
 
   # Dirty. Note untracked files count: a stray scratch file is not dangerous to
   # read past, but it means somebody was working here, which makes the branch
@@ -139,5 +175,12 @@ for repo in "${targets[@]}"; do
   echo "    NOT TRUSTWORTHY -- do not answer questions from this repo yet."
   status=1
 done
+
+if [ ${#merged_ws[@]} -gt 0 ]; then
+  echo
+  echo "Workspaces whose pull request has merged -- tear these down now with the"
+  echo "tearing-down-a-workspace skill:"
+  printf '    %s\n' "${merged_ws[@]}"
+fi
 
 exit $status

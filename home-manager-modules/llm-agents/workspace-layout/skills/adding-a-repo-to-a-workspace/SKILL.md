@@ -5,7 +5,7 @@ description: Use when work already under way in a ~/workspaces/<task>/ directory
 
 # Adding a repo to a workspace
 
-A task spanning several repos stays one directory, one herdr space, one cwd.
+A task spanning several repos stays one directory.
 Adding a repo needs no restructuring — except for the name.
 
 ## The rename cascade
@@ -38,9 +38,9 @@ are already on it.
 
 ## After a rename
 
-The herdr space and any open panes still point at the old paths. Nothing
-updates them for you — fix them, or they will write to directories that are
-gone. Use the **herdr** skill for the commands.
+Any session or pane already cd'd into a renamed worktree still points at the
+old path. Nothing updates it for you — move it, or it will write to a directory
+that is gone.
 
 ## Common mistakes
 

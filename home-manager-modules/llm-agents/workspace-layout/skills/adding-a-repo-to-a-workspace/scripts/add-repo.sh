@@ -172,5 +172,5 @@ else
 fi
 echo "added: $repo -> $target"
 
-[ "$mixed" = 1 ] && echo "Reminder: the herdr space and any open panes still refer to the old paths."
+[ "$mixed" = 1 ] && echo "Reminder: any session or pane cd'd into a renamed worktree still refers to the old path."
 exit 0

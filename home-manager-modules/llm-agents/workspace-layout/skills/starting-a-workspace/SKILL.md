@@ -36,31 +36,6 @@ fails partway still leaves what came before it, and says so.
 If it refuses on repo state, use the **refreshing-a-repo** skill; that is a
 decision about someone's work, not a retry.
 
-## The herdr space
-
-`new-workspace.sh` creates it — no separate step, and nothing to look up:
-
-```
-herdr workspace create --cwd ~/workspaces/<task> --label <task> --no-focus
-```
-
-**The cwd is `~/workspaces/<task>` itself, never a worktree inside it**, even
-when the task has one repo. A space is bound to its cwd at creation time, so one
-rooted a level too deep cannot be fixed by cd'ing later — it has to be
-recreated. The single-repo case is both the tempting one and the fragile one:
-adding a second owner renames every worktree underneath, moving the directory
-such a space pointed at.
-
-The label is set explicitly so the sidebar shows the task rather than whatever
-the cwd basename happens to be; it is *not* how teardown finds the space again.
-That lookup goes through the `identity_cwd` herdr records per space, since
-labels are neither unique nor owned by the task. The script skips creation if a
-space is already rooted at this directory, and prints the command instead of
-running it when you are not inside herdr.
-
-Panes are still yours to place: **use the `herdr` skill** for pane and agent
-commands. Only the space itself is handled here.
-
 ## Why pull before `git worktree add`
 
 `worktree add` branches from whatever the source repo currently has. Pulling

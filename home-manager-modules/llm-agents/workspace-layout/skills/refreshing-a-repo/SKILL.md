@@ -33,6 +33,18 @@ scripts/repo-status.sh --pull <owner>/<repo>
 Exit 0 means trustworthy. `--pull` fast-forwards **only** the unambiguous case:
 clean, on the default branch, behind and not ahead.
 
+## Workspaces whose work has landed
+
+The script also checks each workspace holding a worktree of the repo, and lists
+the ones whose pull request has merged. A merged PR is required, and its head
+must be the worktree's HEAD: a workspace created a minute ago passes every
+landed test, because its branch has no commits yet.
+
+Tear each listed workspace down right away with the
+**tearing-down-a-workspace** skill, without asking. That skill checks every
+worktree in the workspace and refuses if anything would be lost, and a refusal
+is the point to ask the user.
+
 ## When it is not trustworthy
 
 Everything below is somebody's work. None of it is yours to discard.
