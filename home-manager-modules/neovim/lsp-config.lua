@@ -55,5 +55,10 @@ require('lspconfig')['nil_ls'].setup{ -- nix files
   on_attach = on_attach,
 }
 
+-- Haskell; haskell-language-server-wrapper comes from the project's dev shell
+require('lspconfig')['hls'].setup{
+  on_attach = on_attach,
+}
+
 -- Format go files on write
 vim.cmd [[autocmd BufWritePre *.go lua vim.lsp.buf.format { async = false }]]
