@@ -19,6 +19,7 @@
           41643  # tailscale for minecraft-mellowcatfe guest
           41644  # tailscale for media guest
           41645  # tailscale for hermes guest
+          41646  # tailscale for intranet-dns guest
         ];
       };
       interfaces."microvm".allowedUDPPorts = [
@@ -71,6 +72,11 @@
           destination = "10.0.0.5:41645";
           proto = "udp";
           sourcePort = 41645;
+        }
+        {
+          destination = "10.0.0.6:41646";
+          proto = "udp";
+          sourcePort = 41646;
         }
       ];
     };

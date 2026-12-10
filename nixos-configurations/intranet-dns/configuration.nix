@@ -35,6 +35,14 @@ in
     };
   };
 
+  users = {
+    mutableUsers = false;
+    # No account has a password or SSH key: there is no sshd, and the guest is
+    # changed only by restarting it from the host. Without this, mutableUsers =
+    # false fails the assertion that some account can log in.
+    allowNoPasswordLogin = true;
+  };
+
   system.stateVersion = stateVersion;
   nixpkgs.overlays = sharedOverlays;
 
@@ -43,6 +51,9 @@ in
     authKeyFile = "/persistence/secrets/tailscale-auth-key";
     extraUpFlags = [ "--accept-dns=false" ];
     openFirewall = true;
+    # Its own port, forwarded from the host like the other guests' 41642-41645,
+    # so peers outside can reach it directly instead of through a DERP relay.
+    port = 41646;
   };
 
   services.dnsmasq = {
