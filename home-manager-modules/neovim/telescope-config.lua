@@ -288,7 +288,8 @@ end
 
 -- Keymaps
 vim.keymap.set('n', '<leader>f', builtin.git_files, {})
-vim.keymap.set('n', '<leader>ff', function() builtin.find_files({ no_ignore = true }) end, {})
+vim.keymap.set('n', '<leader>ff', builtin.git_files, {})
+vim.keymap.set('n', '<leader>fi', function() builtin.find_files({ no_ignore = true }) end, {})
 vim.keymap.set('n', '<leader>bb', function()
   builtin.buffers({
     sort_mru = true,
