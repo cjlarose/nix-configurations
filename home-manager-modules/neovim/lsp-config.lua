@@ -10,7 +10,7 @@ vim.keymap.set('n', '<space>q', vim.diagnostic.setqflist, opts)
 -- after the language server attaches to the current buffer
 local on_attach = function(client, bufnr)
   -- Enable completion triggered by <c-x><c-o>
-  vim.api.nvim_buf_set_option(bufnr, 'omnifunc', 'v:lua.vim.lsp.omnifunc')
+  vim.bo[bufnr].omnifunc = 'v:lua.vim.lsp.omnifunc'
 
   -- Mappings.
   -- See `:help vim.lsp.*` for documentation on any of the below functions
@@ -31,29 +31,25 @@ local on_attach = function(client, bufnr)
   vim.keymap.set('n', 'gr', vim.lsp.buf.references, bufopts)
 end
 
-require('lspconfig')['gopls'].setup{
-  on_attach = on_attach,
-}
+-- Run on_attach from an LspAttach autocmd rather than each server's config,
+-- so it doesn't replace on_attach functions the servers' own configs define
+-- (eslint's adds the LspEslintFixAll command)
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(args)
+    on_attach(vim.lsp.get_client_by_id(args.data.client_id), args.buf)
+  end,
+})
 
-require('lspconfig')['bashls'].setup{
-  on_attach = on_attach,
-}
-
-require('lspconfig')['pyright'].setup{
-  on_attach = on_attach,
-}
-
-require('lspconfig')['ts_ls'].setup{
-  on_attach = on_attach,
-}
-
-require('lspconfig')['eslint'].setup{
-  on_attach = on_attach,
-}
-
-require('lspconfig')['nil_ls'].setup{ -- nix files
-  on_attach = on_attach,
-}
+-- Server configs come from nvim-lspconfig's lsp/ directory
+vim.lsp.enable({
+  'gopls',
+  'bashls',
+  'pyright',
+  'ts_ls',
+  'eslint',
+  'nil_ls', -- nix files
+  'hls', -- Haskell; haskell-language-server-wrapper comes from the project's dev shell
+})
 
 -- Format go files on write
 vim.cmd [[autocmd BufWritePre *.go lua vim.lsp.buf.format { async = false }]]
