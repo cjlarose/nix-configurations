@@ -1685,11 +1685,11 @@
         "tuicr": "tuicr"
       },
       "locked": {
-        "lastModified": 1796860075,
-        "narHash": "sha256-hoVOdmmYdULFrkdZqmMsey4P/G1jNQvRBXKAZ6/CHHs=",
+        "lastModified": 1797013040,
+        "narHash": "sha256-tVSCGkRjbr6YuF2QLR2Iy+3pgpiYANZ9H/46LvXnAvI=",
         "ref": "refs/heads/main",
-        "rev": "ec6b05cac7e54d2f9ba0db743eb2b83f3f8a1d17",
-        "revCount": 550,
+        "rev": "e0c56d9673f193594dd1ddf48bba1d5f33bcca75",
+        "revCount": 554,
         "type": "git",
         "url": "ssh://git@github.com/picktrace/nix-configurations"
       },
