@@ -68,12 +68,12 @@ let
       };
       modules = [ ./dns ];
     };
-    "immich" = nixpkgs-26-05.lib.nixosSystem {
+    "immich" = nixpkgs-26-11.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
         inherit sharedOverlays additionalPackages impermanence disko;
-        nixpkgs = nixpkgs-26-05;
-        home-manager = home-manager-26-05;
+        nixpkgs = nixpkgs-26-11;
+        home-manager = home-manager-26-11;
         stateVersion = "24.11";
         system = "x86_64-linux";
       };
