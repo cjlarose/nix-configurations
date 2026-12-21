@@ -40,9 +40,12 @@
     defaults.email = "cjlarose@gmail.com";
     certs = {
       "immich.toothyshouse.com" = {
-        dnsPropagationCheck = false;
         dnsProvider = "digitalocean";
         dnsResolver = "1.1.1.1:53";
+        # 26.11 split the old dnsPropagationCheck in two; the recursive check
+        # is off by default, so disabling the authoritative one keeps the
+        # previous behaviour.
+        dnsAuthoritativePropagationCheck = false;
         domain = "immich.toothyshouse.com";
         environmentFile = "/persistence/acme/digitalocean.secret";
       };
@@ -52,12 +55,6 @@
   services.immich = {
     enable = true;
   };
-
-  # 26.05 marks immich 2.7.5 insecure: upstream has stopped updating 2.x and the
-  # fixes for its CVEs are only in 3.x (nixos-unstable / 26.11). This is the
-  # version already running, so allowing it here is no regression; the 2 -> 3
-  # upgrade (one-way DB migrations) is a separate, deliberate step.
-  nixpkgs.config.permittedInsecurePackages = [ "immich-2.7.5" ];
 
   services.nginx = {
     enable = true;
