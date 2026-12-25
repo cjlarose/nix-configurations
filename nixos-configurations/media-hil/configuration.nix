@@ -225,6 +225,13 @@
         enableACME = true;
         acmeRoot = null;
         forceSSL = true;
+        # Transmission's web UI can add, remove and relocate torrents, so a
+        # tailnet peer edge-lax is shared with shouldn't get it for free.
+        # Basic auth here rather than Transmission's own RPC auth, so the
+        # transmission-rpc helper on 127.0.0.1:9091 still needs no
+        # credentials. The file is created by hand, root:nginx 0640, and
+        # holds a single sha-512 crypt line; it stays out of the nix store.
+        basicAuthFile = "/persistence/secrets/transmission.htpasswd";
         locations."/" = {
           proxyPass = "http://127.0.0.1:9091";
           recommendedProxySettings = true;
