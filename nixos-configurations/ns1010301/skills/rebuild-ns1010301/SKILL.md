@@ -1,6 +1,6 @@
 ---
 name: rebuild-ns1010301
-description: Use when deploying a nix-configurations change to the ns1010301 host or one of its microvm guests (pt-docker-cjlarose, media, hermes, minecraft-mellowcatfe, intranet-dns) — a host system change, a guest system or home-manager change, or a flake.lock bump — and especially when a pt-docker-cjlarose change lives in picktrace/nix-configurations and must reach the guest through cjlarose's picktrace-nix-configurations input. Triggers on "rebuild ns1010301", "deploy to the guest", "nixos-rebuild", "bring the microvm forward", "switch the host", "roll out to pt-docker".
+description: Use when deploying a nix-configurations change to the ns1010301 host or one of its microvm guests (pt-docker-cjlarose, hermes, minecraft-mellowcatfe, intranet-dns) — a host system change, a guest system or home-manager change, or a flake.lock bump — and especially when a pt-docker-cjlarose change lives in picktrace/nix-configurations and must reach the guest through cjlarose's picktrace-nix-configurations input. Triggers on "rebuild ns1010301", "deploy to the guest", "nixos-rebuild", "bring the microvm forward", "switch the host", "roll out to pt-docker".
 ---
 
 # Rebuild ns1010301 (host, microvms, home-manager)
@@ -15,6 +15,8 @@ Apply a `cjlarose/nix-configurations` change — or, for `pt-docker-cjlarose`, a
 - After a host switch prints `NOT restarting the following changed units: microvm@*.service` and a guest should be brought forward live.
 
 **Not** for `bots`, `cache`, `dns`, `splitpro` — separate Proxmox VMs on `pve` with their own `/nix/var/nix/profiles/system`, no `microvm@<host>` unit, absent from `/var/lib/microvms/`. They use push-deploy: `nix build` here → `nix copy --to ssh-ng://cjlarose@<ip> --no-check-sigs` → `sudo nix-env -p /nix/var/nix/profiles/system --set <top>` + `sudo <top>/bin/switch-to-configuration switch` (or `boot` + reboot when the kernel changed) on the target. Address them by **tailnet/LAN IP, not name**: short names don't resolve from ns1010301, `bots` has no tailscale and needs `-J cjlarose@100.116.15.106` (cache), and `cache` trusts only root, so copy there via `ssh-ng://…?remote-program=sudo%20nix-daemon`. The ai-memory runbook `runbooks/pve-vms-push-deploy.md` has the full address and `HostKeyAlias` table.
+
+Also **not** for `media-hil`, the bare-metal Kimsufi host that runs Jellyfin and Transmission (it replaced the `media` guest). It trusts cjlarose and deploys straight from here: `nixos-rebuild switch --flake .#media-hil --target-host cjlarose@media-hil --sudo`.
 
 **Pinning nixpkgs ahead of the channel** (a security backport merged to `release-26.05` that the `nixos-26.05` channel hasn't picked up yet): `nix flake lock --override-input nixpkgs-26-05 github:nixos/nixpkgs/<rev>` rewrites only `locked` and keeps `original.ref = nixos-26.05`, so a later plain `nix flake update` returns to the channel. Do that in **both** repos (picktrace's `nixpkgs-26-05` is its own input, not a follows). Until the channel contains the fix, don't run a blanket update, which would silently downgrade. Expect hundreds of local builds: the release branch isn't fully in cache.nixos.org (2026-11-18: pt-docker-cjlarose built 278 derivations, the host 560). Check the channel with `nix run nixpkgs#hydra-check -- --channel 26.05 --eval` / `--releases`.
 
@@ -101,7 +103,7 @@ sudo nixos-rebuild switch --flake .#ns1010301 \
 
 ## Step 2 — handle changed-but-not-restarted microvms
 
-The switch ends with e.g. `NOT restarting the following changed units: microvm@pt-docker-cjlarose.service, microvm@media.service`. **Ask the user per guest — never restart automatically.** A `microvm@` restart is a real ~12 s reboot that kills in-guest sessions; the same holds for bouncing `hermes-agent.service`.
+The switch ends with e.g. `NOT restarting the following changed units: microvm@pt-docker-cjlarose.service, microvm@hermes.service`. **Ask the user per guest — never restart automatically.** A `microvm@` restart is a real ~12 s reboot that kills in-guest sessions; the same holds for bouncing `hermes-agent.service`.
 
 **Exact authorization gate:** “deploy”, “apply”, “rebuild”, “switch”, “update”, and “bring forward” never authorize a guest restart. Before `sudo systemctl restart microvm@<name>.service`, require a current user instruction that names the exact guest and says **restart** or **reboot**. Otherwise use an in-place system switch, Home Manager activation, or skip. When the activation mode is uncertain, ask; do not restart.
 
@@ -133,7 +135,6 @@ The guest's `/nix/store` is a virtiofs share of the host store, so the files are
 |---|---|---|
 | `pt-docker-cjlarose` | `picktrace@10.0.0.2` | `picktrace/nix-configurations` |
 | `minecraft-mellowcatfe` | `cjlarose@10.0.0.3` | `cjlarose/nix-configurations` |
-| `media` | `cjlarose@10.0.0.4` | `cjlarose/nix-configurations` |
 | `hermes` | `cjlarose@10.0.0.5` | `cjlarose/nix-configurations` |
 | `intranet-dns` | `10.0.0.6` — **no sshd** | `cjlarose/nix-configurations` |
 
@@ -215,7 +216,7 @@ Guest: restart its `microvm@<name>.service` (returns to the host's current spec)
 
 ## Gotchas
 
-- **`useUserPackages = true` everywhere in this fleet** — ns1010301, `media`, `hermes`, `minecraft-mellowcatfe`, and picktrace's `pt-docker-cjlarose`. `home.packages` route to `/etc/profiles/per-user/<name>`, part of the **system** closure — so an HM-only `activate` is a **no-op for packages** and relinks dotfiles only. Any package, wrapped binary, or content a package carries needs a **system** switch. Even for a pure `home.file` change, a system switch is the safe default here.
+- **`useUserPackages = true` everywhere in this fleet** — ns1010301, `hermes`, `minecraft-mellowcatfe`, and picktrace's `pt-docker-cjlarose`. `home.packages` route to `/etc/profiles/per-user/<name>`, part of the **system** closure — so an HM-only `activate` is a **no-op for packages** and relinks dotfiles only. Any package, wrapped binary, or content a package carries needs a **system** switch. Even for a pure `home.file` change, a system switch is the safe default here.
 - **Host-user HM changes ride the host switch.** A change to the `cjlarose` HM profile *on ns1010301 itself* goes live via Step 1 — the host switch restarts `home-manager-cjlarose.service`. No separate host-side HM step.
 - **Fleet-shared inputs stage sibling guests.** `nixpkgs-unstable` is shared, so bumping it for one guest re-derives all four. Leave out-of-scope siblings un-activated and flag it.
 - **`diff-closures` hides config-only changes.** It dedups by package name+version, so a guest system that changed only config (same nixpkgs) shows an empty diff even though its store path moved. Confirm the intended content directly (e.g. `nix-store -qR "$GUEST_TOP" | grep <the-thing>`) rather than trusting an empty diff.
@@ -232,9 +233,9 @@ Guest: restart its `microvm@<name>.service` (returns to the host's current spec)
 - **Host:** `ns1010301`, x86_64-linux, nixpkgs 26.05, stateVersion 25.11, 16 cores.
 - **Attribute paths:**
   - Host toplevel: `.#nixosConfigurations.ns1010301.config.system.build.toplevel`
-  - Guest toplevel (cjlarose flake): `.#nixosConfigurations.{media,hermes,minecraft-mellowcatfe}.config.system.build.toplevel`
+  - Guest toplevel (cjlarose flake): `.#nixosConfigurations.{hermes,minecraft-mellowcatfe}.config.system.build.toplevel`
   - Guest toplevel (picktrace flake): `.#nixosConfigurations.pt-docker-cjlarose.config.system.build.toplevel`
   - Per-user HM activation: `.#nixosConfigurations.<host-or-guest>.config.home-manager.users.<user>.home.activationPackage`
-- **Microvms** (`nixos-configurations/ns1010301/default.nix`): `pt-docker-cjlarose` (`flake = picktrace-nix-configurations`), `minecraft-mellowcatfe`, `media`, `hermes`, `intranet-dns` (all `flake = self`). All five are in `microvm.autostart`.
-- **Users:** host and `media`/`hermes`/`minecraft-mellowcatfe` → `cjlarose`; `pt-docker-cjlarose` → **`picktrace`**, despite the guest name.
+- **Microvms** (`nixos-configurations/ns1010301/default.nix`): `pt-docker-cjlarose` (`flake = picktrace-nix-configurations`), `minecraft-mellowcatfe`, `hermes`, `intranet-dns` (all `flake = self`). All four are in `microvm.autostart`, which microvm.nix also fills from each VM's own `autostart` flag (default true): leaving a VM out of the list alone does not stop it autostarting.
+- **Users:** host and `hermes`/`minecraft-mellowcatfe` → `cjlarose`; `pt-docker-cjlarose` → **`picktrace`**, despite the guest name.
 - **Paths:** `/var/lib/microvms/<name>/{current,booted}`, `.../current/bin/microvm-run`, `/nix/var/nix/profiles/system` (host only).

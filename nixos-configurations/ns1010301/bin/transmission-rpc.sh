@@ -1,16 +1,18 @@
-# Drive the Transmission daemon in the media guest's transmission-openvpn
-# container from ns1010301.
+# Drive the Transmission daemon in media-hil's transmission-openvpn container
+# from ns1010301.
 #
-# The RPC listens only on the guest's loopback (127.0.0.1:9091), so every call
-# goes over ssh to the guest and curls it there. The payload travels on ssh's
-# stdin, so a base64 .torrent never has to fit on a command line.
+# The RPC listens only on media-hil's loopback (127.0.0.1:9091), so every call
+# goes over ssh to media-hil and curls it there. The payload travels on ssh's
+# stdin, so a base64 .torrent never has to fit on a command line. "media-hil"
+# is an ssh alias with a pinned host key (ns1010301's configuration.nix), so
+# BatchMode never meets an unknown-host prompt.
 
-guest=cjlarose@10.0.0.4
+target=media-hil
 
-# Runs in the guest. Transmission's CSRF guard answers a request without a
+# Runs on media-hil. Transmission's CSRF guard answers a request without a
 # current X-Transmission-Session-Id with 409 and the id to use; fetch it, then
 # send the real call. Contains no single quotes, so it can be single-quoted
-# for the guest's login shell below.
+# for the remote login shell below.
 remote='set -eu
 u=http://127.0.0.1:9091/transmission/rpc
 p=$(mktemp); trap "rm -f $p" EXIT
@@ -42,7 +44,7 @@ call() {
   response=$(
     if [[ $args == - ]]; then cat; else printf '%s' "$args"; fi \
       | jq -c --arg m "$method" '{method: $m, arguments: .}' \
-      | ssh -o BatchMode=yes "$guest" "bash -c '$remote'")
+      | ssh -o BatchMode=yes "$target" "bash -c '$remote'")
   if [[ $(jq -r .result <<<"$response") != success ]]; then
     echo "transmission-rpc: $method: $(jq -r .result <<<"$response")" >&2
     return 1

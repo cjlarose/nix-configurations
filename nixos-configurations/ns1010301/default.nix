@@ -235,9 +235,9 @@
         home.file.".claude/skills/rebuild-ns1010301".source =
           ./skills/rebuild-ns1010301;
         programs.opencode.skills.rebuild-ns1010301 = ./skills/rebuild-ns1010301;
-        # The media runbooks, scoped here for the same reason: they work on
-        # the media guest's library by way of this host's view of its
-        # virtiofs share, so their paths exist nowhere else.
+        # The media runbooks, scoped here because this is where the agents
+        # run; they do their work on media-hil over `ssh media-hil` (alias and
+        # pinned host key in configuration.nix).
         # adding-media-to-jellyfin moves finished Transmission downloads into
         # Jellyfin, and transcoding-media makes the extra versions (Compact,
         # Browser) beside them. They began as one transcoding-media skill,
@@ -251,7 +251,7 @@
         programs.opencode.skills.transcoding-media = ./skills/transcoding-media;
         # The front half of the same pipeline, scoped here for the same
         # reason: searching-hd-torrents picks a release on the tracker, and
-        # managing-transmission adds it to the media guest's Transmission and
+        # managing-transmission adds it to media-hil's Transmission and
         # waits for it, after which adding-media-to-jellyfin takes over. Their
         # helpers ship on PATH (the inline module in imports above) rather
         # than as scripts inside the skills: hdt needs python with bs4, which
