@@ -45,10 +45,10 @@
 
   system.stateVersion = stateVersion;
 
+  # Determinate Nix (imported in default.nix), as on ns1010301: flakes and
+  # nix-command are on by default, and the settings below land in
+  # /etc/nix/nix.custom.conf, which its nix.conf includes.
   nix = {
-    extraOptions = ''
-      experimental-features = nix-command flakes
-    '';
     gc = {
       automatic = true;
       options = "--delete-older-than 14d";

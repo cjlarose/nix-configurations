@@ -92,7 +92,7 @@ let
     "media-hil" = nixpkgs-26-11.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
-        inherit sharedOverlays additionalPackages impermanence disko;
+        inherit sharedOverlays additionalPackages impermanence disko determinate;
         nixpkgs = nixpkgs-26-11;
         home-manager = home-manager-26-11;
         stateVersion = "26.11";

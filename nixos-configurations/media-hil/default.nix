@@ -1,5 +1,6 @@
-{ home-manager, stateVersion, additionalPackages, system, impermanence, disko, ... }: {
+{ home-manager, stateVersion, additionalPackages, system, impermanence, disko, determinate, ... }: {
   imports = [
+    determinate.nixosModules.default
     (import ./disk-config.nix { inherit disko; })
     ./configuration.nix
     ({ pkgs, config, ... }: {
