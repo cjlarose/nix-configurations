@@ -160,7 +160,9 @@ in
               # /persistence/media/transmission-openvpn/data/completed/...),
               # Jellyfin's stored library paths and Transmission's download
               # dir all carry over unchanged. 1M records suit large
-              # sequentially-read video files.
+              # sequentially-read video files, but recordsize only governs
+              # new writes: the library received from the guest keeps its
+              # 128K blocks, and only later downloads and transcodes get 1M.
               media = {
                 type = "zfs_fs";
                 mountpoint = "/persistence/media";

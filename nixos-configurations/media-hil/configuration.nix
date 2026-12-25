@@ -10,6 +10,10 @@
     hostName = "media-hil";
     hostId = "1c7589cb";
     useNetworkd = true;
+    # Only eno3 is configured (10-wan below). Without this NixOS adds a
+    # catch-all DHCP network that also picks up eno4, which has carrier on
+    # OVH's segment and would sit in DHCP forever or take a stray route.
+    useDHCP = false;
     firewall = {
       enable = true;
       # SSH is tailnet-only, as on ns1010301. Without tailscale the way in is
@@ -80,9 +84,17 @@
 
   services.zfs.autoScrub.enable = true;
 
-  # Snapshots of the hand-made state. Not the media dataset: everything in it
-  # is either a download that can be fetched again or a transcode that can be
-  # remade, and at this size its snapshots would pin deleted files for weeks.
+  # Snapshots of the hand-made state.
+  #
+  # Not tank/media: at this size its snapshots would pin deleted downloads and
+  # transcodes for weeks. That leaves the small hand-made state inside it --
+  # the jellyfin-media/ symlink library and Transmission's torrent list and
+  # resume data -- without snapshots, as it was on ns1010301.
+  #
+  # Not tank/jellyfin yet either: it is about to be overwritten by a zfs recv
+  # of the media guest's dataset, and a full receive refuses a destination
+  # that has snapshots even with -F. Add it here in the cutover change, along
+  # with re-enabling the services below.
   services.sanoid = {
     enable = true;
     templates.daily-only = {
@@ -94,7 +106,6 @@
     };
     datasets = {
       "tank/persistence".useTemplate = [ "daily-only" ];
-      "tank/jellyfin".useTemplate = [ "daily-only" ];
     };
   };
 
@@ -143,11 +154,14 @@
   # /var/lib/docker is its own ZFS dataset; OpenZFS 2.2+ supports overlayfs on
   # top, which is lighter than docker's zfs driver (a dataset per layer).
   virtualisation.docker.storageDriver = "overlay2";
+  systemd.services.docker.unitConfig.RequiresMountsFor = [ "/var/lib/docker" ];
 
   virtualisation.oci-containers = {
     backend = "docker";
     containers = {
       transmission = {
+        # Held off until the library is migrated; see the jellyfin unit below.
+        autoStart = false;
         image = "haugene/transmission-openvpn:5.4.1";
         environment = {
           OPENVPN_PROVIDER = "PIA";
@@ -189,10 +203,19 @@
     cacheDir = "/var/lib/jellyfin/cache";
   };
 
-  systemd.services.jellyfin.unitConfig.RequiresMountsFor = [
-    "/var/lib/jellyfin"
-    "/persistence/media"
-  ];
+  systemd.services.jellyfin = {
+    unitConfig.RequiresMountsFor = [
+      "/var/lib/jellyfin"
+      "/persistence/media"
+    ];
+    # Held off, with Transmission, until the media guest's datasets have been
+    # received into tank/jellyfin and tank/media: either one starting against
+    # a dataset mid-receive (or just before it) writes state the receive then
+    # swaps out from under it, and Transmission would open a second PIA
+    # session for the same torrents. Started by hand for testing; the cutover
+    # change drops this so both come up at boot.
+    wantedBy = lib.mkForce [ ];
+  };
 
   security.acme = {
     acceptTerms = true;
