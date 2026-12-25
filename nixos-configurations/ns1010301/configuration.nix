@@ -17,7 +17,6 @@
         allowedUDPPorts = [
           41642  # tailscale for pt-docker-cjlarose guest
           41643  # tailscale for minecraft-mellowcatfe guest
-          41644  # tailscale for media guest
           41645  # tailscale for hermes guest
           41646  # tailscale for intranet-dns guest
         ];
@@ -62,11 +61,6 @@
           destination = "10.0.0.3:41643";
           proto = "udp";
           sourcePort = 41643;
-        }
-        {
-          destination = "10.0.0.4:41644";
-          proto = "udp";
-          sourcePort = 41644;
         }
         {
           destination = "10.0.0.5:41645";
@@ -292,42 +286,6 @@
     fsType = "zfs";
   };
 
-  fileSystems."/var/lib/microvms/media/nix-rw-store" = {
-    device = "tank/microvms/media/nix-rw-store";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/ssh" = {
-    device = "tank/microvms/media/ssh";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/home" = {
-    device = "tank/microvms/media/home";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/tailscale" = {
-    device = "tank/microvms/media/tailscale";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/secrets" = {
-    device = "tank/microvms/media/secrets";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/nixos" = {
-    device = "tank/microvms/media/nixos";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/acme" = {
-    device = "tank/microvms/media/acme";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/jellyfin" = {
-    device = "tank/microvms/media/jellyfin";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/media" = {
-    device = "tank/microvms/media/media";
-    fsType = "zfs";
-  };
 
   fileSystems."/var/lib/microvms/hermes/nix-rw-store" = {
     device = "tank/microvms/hermes/nix-rw-store";
@@ -391,10 +349,6 @@
     device = "tank/microvms/minecraft-mellowcatfe/log";
     fsType = "zfs";
   };
-  fileSystems."/var/lib/microvms/media/log" = {
-    device = "tank/microvms/media/log";
-    fsType = "zfs";
-  };
   fileSystems."/var/lib/microvms/hermes/log" = {
     device = "tank/microvms/hermes/log";
     fsType = "zfs";
@@ -410,10 +364,6 @@
   # own. Same creation command as the share datasets, with /docker.
   fileSystems."/var/lib/microvms/pt-docker-cjlarose/docker" = {
     device = "tank/microvms/pt-docker-cjlarose/docker";
-    fsType = "zfs";
-  };
-  fileSystems."/var/lib/microvms/media/docker" = {
-    device = "tank/microvms/media/docker";
     fsType = "zfs";
   };
 

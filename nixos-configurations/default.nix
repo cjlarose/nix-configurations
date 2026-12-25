@@ -79,16 +79,6 @@ let
       };
       modules = [ ./immich ];
     };
-    "media" = nixpkgs-26-05.lib.nixosSystem {
-      system = "x86_64-linux";
-      specialArgs = {
-        inherit sharedOverlays additionalPackages microvm;
-        home-manager = home-manager-26-05;
-        stateVersion = "25.11";
-        system = "x86_64-linux";
-      };
-      modules = [ ./media ];
-    };
     "media-hil" = nixpkgs-26-11.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
