@@ -109,9 +109,9 @@
   environment.systemPackages = with pkgs; [
     iotop
     lsof
-    # For the transcoding-media skill, which now runs ffmpeg here beside the
-    # files instead of on ns1010301. System-wide because it runs under sudo
-    # setpriv as the Jellyfin uid.
+    # For the media skills' probes and subtitle remuxes, which read the files
+    # in place; full encodes run on ns1010301's faster CPU. System-wide
+    # because it runs as the Jellyfin uid.
     ffmpeg
     (writeShellScriptBin "jellyfin-refresh" ''
       set -euo pipefail
