@@ -120,12 +120,6 @@
   environment.systemPackages = with pkgs; [
     iotop
     lsof
-    # For the adding-media-to-jellyfin and transcoding-media skills, which
-    # probe and re-encode media for the media guest from this host's view of
-    # its virtiofs share. System-wide rather than per-user because
-    # transcoding-media runs ffmpeg under sudo setpriv as the Jellyfin uid,
-    # and root's PATH does not include cjlarose's profile.
-    ffmpeg
   ];
 
   services.openssh = {
@@ -496,6 +490,20 @@
   boot.extraModprobeConfig = "options zfs zfs_bclone_enabled=0";
 
   programs.ssh.startAgent = true;
+
+  # media-hil, where the media skills (installed for cjlarose in default.nix)
+  # do their work: transmission-rpc reaches its Transmission RPC over ssh with
+  # BatchMode, so the host key is pinned here rather than learned on first
+  # connect, and `ssh media-hil` names it the same way in every skill.
+  programs.ssh.knownHosts."media-hil" = {
+    hostNames = [ "media-hil" "media-hil.cjlarose.dev" "100.99.176.27" ];
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+VGFdXAn+laKyykBuktRkNJXGjDMD2oc2PH5Hy3yR0";
+  };
+  programs.ssh.extraConfig = ''
+    Host media-hil
+      HostName media-hil.cjlarose.dev
+      User cjlarose
+  '';
 
   programs.zsh.enable = true;
 
