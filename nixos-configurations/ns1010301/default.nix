@@ -82,8 +82,9 @@
             # claude-only plugin opencode could not see.
             llm-wiki-skill-src = "${cjlarose-llm-wiki}/skills";
           })
-          # hdt and transmission-rpc, the helpers behind the searching-hd-torrents
-          # and managing-transmission skills below.
+          # hdt, transmission-rpc and media-transcode, the helpers behind the
+          # searching-hd-torrents, managing-transmission and transcoding-media
+          # skills below.
           ({ pkgs, ... }: {
             home.packages = [
               (pkgs.writers.writePython3Bin "hdt" {
@@ -97,6 +98,19 @@
                 # expands in the guest, not here.
                 excludeShellChecks = [ "SC2016" ];
                 text = builtins.readFile ./bin/transmission-rpc.sh;
+              })
+              (pkgs.writeShellApplication {
+                name = "media-transcode";
+                runtimeInputs = [ pkgs.openssh pkgs.coreutils pkgs.gnugrep ];
+                # ffmpeg is reached by store path rather than PATH: it runs
+                # inside systemd-run units, which don't inherit this PATH,
+                # and it stays off cjlarose's PATH so nothing runs it
+                # unsandboxed by accident.
+                runtimeEnv.FFMPEG_BIN = "${pkgs.ffmpeg-headless}/bin";
+                # Remote paths are deliberately expanded here, quoted with
+                # printf %q for media-hil's shell.
+                excludeShellChecks = [ "SC2029" ];
+                text = builtins.readFile ./bin/media-transcode.sh;
               })
             ];
           })

@@ -1,6 +1,6 @@
 ---
 name: transcoding-media
-description: Use when a title in Jellyfin on media-hil needs another version made with ffmpeg — a lower-bitrate Compact version because the original buffers when streamed from home or adding-media-to-jellyfin found it over ~15 Mbps, a Browser copy because a web browser can't play it, or a subtitle track remuxed into an existing transcode. Runs ffmpeg on media-hil as the jellyfin user (never root) in a sandboxed, low-priority systemd unit, writes atomically beside the original, and refreshes the library. Triggers on "transcode", "make a compact version", "it buffers", "won't direct-play", "won't play in the browser", "missing a subtitle track", "remux the subtitles".
+description: Use when a title in Jellyfin on media-hil needs another version made with ffmpeg — a lower-bitrate Compact version because the original buffers when streamed from home or adding-media-to-jellyfin found it over ~15 Mbps, a Browser copy because a web browser can't play it, or a subtitle track remuxed into an existing transcode. Encodes on ns1010301 with media-transcode (sandboxed DynamicUser unit, never root or cjlarose), which copies the source over, checks the audio layouts and writes the result beside the original on media-hil; then refreshes the library. Triggers on "transcode", "make a compact version", "it buffers", "won't direct-play", "won't play in the browser", "missing a subtitle track", "remux the subtitles".
 ---
 
 # transcoding-media
@@ -15,7 +15,7 @@ Make an additional version of a title already in the Jellyfin library on **media
 
 Library paths, naming and the 15 Mbps rule live in **adding-media-to-jellyfin**. That skill sends a fresh download here when it needs a Compact version. This skill also stands alone, for titles already in the library.
 
-You run on ns1010301; the files, `ffmpeg` and `ffprobe` are on media-hil, reached with `ssh media-hil`. Send commands as a quoted heredoc (`ssh media-hil 'bash -s' <<'EOF' … EOF`) so paths with spaces and apostrophes arrive intact.
+The files live on media-hil, but **encodes run here on ns1010301**: its Ryzen 7 5800X encodes about 4× as fast as media-hil's 4-core Xeon D-1521 (measured 2.8-3.05× realtime against media-hil's 0.75-0.81×, with the VMs' usual load), and copying a source over takes about 3 minutes per 10 GB. `media-transcode` does the round trip. Probes and stream-copy remuxes, which take seconds, stay on media-hil (`ssh media-hil`). Send media-hil commands as a quoted heredoc (`ssh media-hil 'bash -s' <<'EOF' … EOF`) so paths with spaces and apostrophes arrive intact.
 
 > **Reference knowledge lives in the LLM wiki** — read it with the `querying-notes` skill:
 > - **`[[Jellyfin]]`** — the per-client codec / direct-play matrix.
@@ -23,27 +23,14 @@ You run on ns1010301; the files, `ffmpeg` and `ffprobe` are on media-hil, reache
 
 ## Never run ffmpeg as root, or as cjlarose
 
-ffmpeg is parsing files off a torrent, and its demuxers and decoders are a steady source of memory-safety CVEs. Run it as the **jellyfin** user, which owns the library and can only *read* the originals (they are `transmission:jellyfin` 644), so a crafted file can neither touch what is being seeded nor reach root. cjlarose doesn't qualify: it has passwordless sudo.
+ffmpeg is parsing files off a torrent, and its demuxers and decoders are a steady source of memory-safety CVEs. cjlarose has passwordless sudo on both hosts, so neither it nor root qualifies.
 
-Run every encode as a **transient systemd unit** on media-hil rather than in the ssh session:
-
-```sh
-sudo systemd-run --unit="transcode-<slug>" --uid=jellyfin --gid=jellyfin \
-  -p Nice=19 -p IOSchedulingClass=idle \
-  -p NoNewPrivileges=yes -p PrivateNetwork=yes -p PrivateTmp=yes -p ProtectHome=yes \
-  -p ProtectSystem=strict -p ReadWritePaths=/persistence/media/jellyfin-media \
-  ffmpeg ...
-```
-
-- It survives the ssh session ending, and its output lands in the journal (`journalctl -u transcode-<slug>`).
-- `Nice=19` and idle IO priority let Jellyfin's own playback, and any live transcode it has to do, take the CPU first.
-- The sandbox gives ffmpeg no network, a read-only view of everything but the library, and no way to gain privileges.
-
-Write to a `.part` file next to the destination and rename it into place when ffmpeg finishes. Jellyfin only picks up media extensions, so a scan during the encode won't index a half-written file, and the rename is atomic on the same dataset.
+- **On ns1010301**, `media-transcode` runs ffmpeg in a transient systemd unit under a **DynamicUser**: a throwaway uid with no network, a read-only view of the system and of its input, no home directories, and nowhere to write but its own state directory. It runs at `Nice=19` and idle IO priority, so the VMs on this host take the CPU first. The ffmpeg it runs is pinned by the flake and is not on cjlarose's PATH; don't run ffmpeg here any other way.
+- **On media-hil**, run ffprobe and remuxes as the **jellyfin** user, which owns the library and can only *read* the originals (they are `transmission:jellyfin` 644), so a crafted file can neither touch what is being seeded nor reach root.
 
 ## Step 1: Probe the source
 
-Unless adding-media-to-jellyfin just probed it, check the streams. The audio channel layouts set the Compact audio bitrate. For a title already in the library, the source is the `- Original` link; ffprobe follows it.
+Unless adding-media-to-jellyfin just probed it, check the streams. The audio channel layouts set the Compact audio arguments. For a title already in the library, the source is the `- Original` link; ffprobe follows it.
 
 ```sh
 ssh media-hil 'bash -s' <<'EOF'
@@ -54,65 +41,46 @@ EOF
 ## Step 2: Transcode the Compact version
 
 ```sh
-ssh media-hil 'bash -s' <<'EOF'
-set -eu
 dir="/persistence/media/jellyfin-media/Movies/<Title> (<Year>)"   # or the show's "Season <N>" dir
-src="$dir/<Title> (<Year>) - Original.mkv"
-out="$dir/<Title> (<Year>) - Compact.mkv"                         # or "<Show> S<NN>E<NN> - Compact.mkv"
-sudo systemd-run --unit="transcode-<slug>" --uid=jellyfin --gid=jellyfin \
-  -p Nice=19 -p IOSchedulingClass=idle \
-  -p NoNewPrivileges=yes -p PrivateNetwork=yes -p PrivateTmp=yes -p ProtectHome=yes \
-  -p ProtectSystem=strict -p ReadWritePaths=/persistence/media/jellyfin-media \
-  ffmpeg -hide_banner -nostdin -stats_period 60 \
-    -i "$src" \
-    -map 0:v:0 -map '0:a?' -map '0:s?' \
-    -c:v libx264 -crf 22 -preset medium -maxrate 10M -bufsize 20M \
-    -c:a aac -b:a 384k -filter:a:0 channelmap=channel_layout=5.1 \
-    -c:s copy \
-    -f matroska "$out.part"
-EOF
+media-transcode <slug> \
+  "$dir/<Title> (<Year>) - Original.mkv" \
+  "$dir/<Title> (<Year>) - Compact.mkv" \
+  -map 0:v:0 -map '0:a?' -map '0:s?' \
+  -c:v libx264 -crf 22 -preset medium -maxrate 10M -bufsize 20M \
+  -c:a aac -b:a 384k -filter:a:0 channelmap=channel_layout=5.1 \
+  -c:s copy \
+  -f matroska
 ```
 
-`<slug>` is any short unique name for the unit, e.g. `juno-2007` or `suits-s05e01`. For a season, encode one episode at a time: on this 4-core CPU, parallel encodes only compete with each other. Start the next unit when the last one finishes (see Watching it).
+`media-transcode SLUG SRC DEST FFMPEG_ARGS...` takes media-hil paths and everything ffmpeg needs between the input and the output. It:
 
-The filter is for a `5.1(side)` first audio track; adjust it to the source's layouts (below), then check the output and move it into place (end of this step).
+1. copies SRC from media-hil (as jellyfin, so it can follow an `- Original` link into the library),
+2. encodes it in the sandboxed unit `transcode-<slug>`,
+3. refuses an output with any AAC track of `unknown` channel layout (below) and exits 1,
+4. writes it to `DEST.part` on media-hil as jellyfin, then renames it to DEST. Jellyfin only picks up media extensions, so a scan during the upload won't index a half-written file,
+5. deletes its copies on ns1010301, whether it succeeded or not.
+
+`<slug>` is a short unique `[a-z0-9-]` name, e.g. `juno-2007` or `suits-s05e01`. For a season, encode one episode at a time: parallel encodes only compete for the same cores. Loop over the episodes in one background shell, so the next starts when the last finishes.
+
+The filter is for a `5.1(side)` first audio track; adjust the audio arguments to the source's layouts:
 
 - **`-crf 22 -maxrate 10M -bufsize 20M`**: quality-targeted, but with peaks capped at 10 Mbps so the stream stays inside what the home connection carries even through its dips. CRF alone sets no ceiling — a grainy film at CRF 22 can spike well past 15 Mbps.
 - **`-preset medium`**: use `slow` for better compression when there's time, or `faster` (about twice as fast, somewhat larger files) for a big backlog.
-- **`-c:a aac -b:a 384k`**: AAC keeps 5.1 at a fraction of DTS-HD MA's bitrate, and direct-plays everywhere. 384k is sized for 5.1; **stereo tracks get 192k** — 384k on two channels is wasted, and ffmpeg's AAC encoder saturates trying to reach it. When the source mixes layouts (say a 5.1 main track plus a stereo commentary), set each audio track by its channel count with per-stream options, e.g. `-b:a:0 384k -b:a:1 192k`; check the layouts in the Step 1 probe output.
-- **5.1(side) tracks need `-filter:a:<n> channelmap=channel_layout=5.1`**, one per such track (`<n>` is its position among the audio tracks). Blu-ray 5.1 is almost always `5.1(side)`, which no AAC channel configuration describes, so ffmpeg's encoder signals it with a PCE (program config element) instead. Desktop players cope, but iOS rejects it, and Jellyfin copies the track into the stream unchanged, so the Compact version won't start in Moonfin for iOS while the Original plays fine. The filter relabels the side channels as back channels, which is what AAC's standard 5.1 means anyway. Put it only on the `5.1(side)` tracks: channelmap fails on a track with a different channel count.
-- **`-map 0:v:0 -map '0:a?' -map '0:s?'`**: the main video, plus every audio and subtitle track rather than ffmpeg's default pick of one each. `:v:0` skips embedded cover-art streams; `?` tolerates a source with no subtitles. Keeping image subtitles (PGS) matters here: a client that can't render them makes Jellyfin burn them in, a live transcode this CPU can barely sustain.
+- **`-c:a aac -b:a 384k`**: AAC keeps 5.1 at a fraction of DTS-HD MA's bitrate, and direct-plays everywhere. 384k is sized for 5.1; **stereo tracks get 192k**, and **mono tracks 128k** — 384k on fewer channels is wasted, and ffmpeg's AAC encoder saturates trying to reach it. When the source mixes layouts (say a 5.1 main track plus a stereo commentary), set each audio track by its channel count with per-stream options, e.g. `-b:a:0 384k -b:a:1 192k`; check the layouts in the Step 1 probe output.
+- **5.1(side) tracks need `-filter:a:<n> channelmap=channel_layout=5.1`**, one per such track (`<n>` is its position among the audio tracks). Blu-ray 5.1 is almost always `5.1(side)`, which no AAC channel configuration describes, so ffmpeg's encoder signals it with a PCE (program config element) instead. Desktop players cope, but iOS rejects it, and Jellyfin copies the track into the stream unchanged, so the Compact version won't start in Moonfin for iOS while the Original plays fine. The filter relabels the side channels as back channels, which is what AAC's standard 5.1 means anyway. Put it only on the `5.1(side)` tracks: channelmap fails on a track with a different channel count. If media-transcode reports an `unknown` layout, this filter is what was missing on that track.
+- **`-map 0:v:0 -map '0:a?' -map '0:s?'`**: the main video, plus every audio and subtitle track rather than ffmpeg's default pick of one each. `:v:0` skips embedded cover-art streams; `?` tolerates a source with no subtitles. Keeping image subtitles (PGS) matters here: a client that can't render them makes Jellyfin burn them in, a live transcode media-hil's CPU can barely sustain.
 - **`-c:s copy`**: subtitles pass through untouched (valid in MKV).
-- **`-nostdin -stats_period 60`**: no terminal to read from, and one progress line a minute in the journal instead of several a second.
+- **`-f matroska`**: required — the intermediate file has no extension for ffmpeg to infer the format from.
 
 If the original is linked without a label because it had no Compact version, rename the link to `- Original` when adding one (see the naming rules in adding-media-to-jellyfin).
 
-When the unit has finished (below), check that no AAC track came out without a standard layout:
-
-```sh
-ssh media-hil 'bash -s' <<'EOF'
-out="<the same $out>"
-sudo -u jellyfin ffprobe -v error -select_streams a \
-  -show_entries stream=index,channels,channel_layout -of csv=p=0 "$out.part"
-EOF
-```
-
-A track reading `unknown` was written with a PCE. Re-run with the channelmap filter on that track. When every track has a layout, move it into place as jellyfin:
-
-```sh
-ssh media-hil 'bash -s' <<'EOF'
-out="<the same $out>"
-sudo -u jellyfin mv "$out.part" "$out"
-EOF
-```
-
 ### Browser-compatible copy
 
-Only if a web browser has to play the title. Same command, but audio to AAC into an MP4 container, as a third version labeled `- Browser`. MP4 carries only `mov_text` subtitles, so `-c:s copy` fails for SRT and PGS — convert text subtitles with `-c:s mov_text` and drop bitmap ones (`-sn`).
+Only if a web browser has to play the title. Same command, but audio to AAC into an MP4 container (`-f mp4`), as a third version labeled `- Browser`. MP4 carries only `mov_text` subtitles, so `-c:s copy` fails for SRT and PGS — convert text subtitles with `-c:s mov_text` and drop bitmap ones (`-sn`).
 
 ### Adding subtitles to an existing transcode
 
-Remux them in from the original without re-encoding (seconds, not minutes), in the same kind of unit:
+Remux them in from the original without re-encoding (seconds, not minutes). This stays on media-hil, in a sandboxed unit as jellyfin:
 
 ```sh
 ssh media-hil 'bash -s' <<'EOF'
@@ -129,19 +97,19 @@ sudo systemd-run --unit="remux-<slug>" --uid=jellyfin --gid=jellyfin \
 EOF
 ```
 
-Then `sudo -u jellyfin mv` the `.part` into place once the unit has finished.
+Then `sudo -u jellyfin mv` the `.part` into place once the unit has finished (`journalctl -u remux-<slug>` ends in `Deactivated successfully`).
 
 **Never touch the original.** It lives in the Transmission completed directory, the Original version links to it, and seeding continues from it. As jellyfin you can't modify it anyway; don't reach for sudo to get around that.
 
 ### Watching it
 
-media-hil's Xeon D-1521 is a 4-core CPU with no hardware encoder, about a quarter to a fifth the speed of the Ryzen that used to do this. Expect roughly 50-85 minutes for a 43-minute episode at `-preset medium`, and a few hours for a feature film. These are estimates; replace them with measured times once there are some. Never block the conversation on it. Watch the unit in the background instead:
+Measured on ns1010301 at `-preset medium`: about 18 minutes for a 43-minute Blu-ray episode (3 to copy, 15 to encode), and about 40 for a 93-minute film. Never block the conversation on it. Run `media-transcode` in the background; it logs each stage to stderr and exits nonzero on any failure. ffmpeg's own progress is in the unit's journal, every 5 minutes:
 
 ```sh
-ssh media-hil 'journalctl -u transcode-<slug> -f -o cat' | grep --line-buffered -E 'time=|Deactivated successfully|Failed|Error|error'
+sudo journalctl -u transcode-<slug> -o cat | grep -E '^(out_time|speed)=' | tail -2
 ```
 
-A transient unit is gone once it exits successfully, so the journal is the record: `Deactivated successfully` means ffmpeg exited 0, and `Failed with result` means it didn't. Read the last lines (`journalctl -u transcode-<slug> -n 30`) before moving anything into place.
+The journal is root-only here, hence the sudo.
 
 ## Step 3: Refresh the Jellyfin library
 

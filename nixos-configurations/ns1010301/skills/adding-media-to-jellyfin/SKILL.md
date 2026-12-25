@@ -123,7 +123,7 @@ Check that no link dangles: `ssh media-hil 'sudo find /persistence/media/jellyfi
 
 ## Step 4: Make the Compact version, if Step 2 called for one
 
-Follow **transcoding-media**, with the output named `<Title> (<Year>) - Compact.mkv` (or `<Show> S<NN>E<NN> - Compact.mkv`) beside the Original link. It runs as jellyfin, so its output needs no chown.
+Follow **transcoding-media**, with the output named `<Title> (<Year>) - Compact.mkv` (or `<Show> S<NN>E<NN> - Compact.mkv`) beside the Original link. media-transcode writes it on media-hil as jellyfin, so it needs no chown.
 
 If the original was already linked without a label because it had no Compact version, rename the link to `- Original` when adding one (`sudo -u jellyfin mv`).
 
