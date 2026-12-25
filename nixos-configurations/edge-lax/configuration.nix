@@ -77,13 +77,9 @@
     streamConfig = ''
       resolver 127.0.0.53;
 
-      # media-hil's tailnet IP rather than a cjlarose.dev name: those names
-      # come from intranet-hosts via the intranet-dns guest, which only picks
-      # up a new entry when it restarts. Switch to media-hil.cjlarose.dev
-      # once that name is live.
       map $ssl_preread_server_name $backend {
-        jellyfin.cjlarose.dev    100.99.176.27:443;
-        transmission.cjlarose.dev 100.99.176.27:443;
+        jellyfin.cjlarose.dev    media-hil.cjlarose.dev:443;
+        transmission.cjlarose.dev media-hil.cjlarose.dev:443;
       }
 
       server {
