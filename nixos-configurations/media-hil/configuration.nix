@@ -87,9 +87,10 @@
   # Snapshots of the hand-made state.
   #
   # Not tank/media: at this size its snapshots would pin deleted downloads and
-  # transcodes for weeks. That leaves the small hand-made state inside it --
-  # the jellyfin-media/ symlink library and Transmission's torrent list and
-  # resume data -- without snapshots, as it was on ns1010301.
+  # transcodes for weeks. That leaves the jellyfin-media/ symlink library
+  # inside it without snapshots, as it was on ns1010301. Transmission's
+  # torrent list and resume data are under /persistence/transmission, so
+  # tank/persistence covers them.
   services.sanoid = {
     enable = true;
     templates.daily-only = {
@@ -160,6 +161,17 @@
         environment = {
           OPENVPN_PROVIDER = "PIA";
           OPENVPN_CONFIG = "ca_ontario";
+          # Run the Transmission daemon (not OpenVPN, which needs root for
+          # NET_ADMIN) as the host's transmission user, in Jellyfin's group.
+          # The image's startup chowns the download dirs to PUID:PGID and
+          # sets their modes from the umask: 022 gives 755/644, so Jellyfin
+          # reads the originals through the group but cannot change or
+          # delete what Transmission is seeding -- and neither can ffmpeg,
+          # which transcoding-media runs as uid 998.
+          PUID = toString config.users.users.transmission.uid;
+          PGID = toString config.users.groups.jellyfin.gid;
+          TRANSMISSION_UMASK = "022";
+          GLOBAL_APPLY_PERMISSIONS = "true";
         };
         environmentFiles = [
           "/persistence/secrets/transmission-openvpn.env"
@@ -169,7 +181,11 @@
         ];
         volumes = [
           "/persistence/media/transmission-openvpn/data:/data"
-          "/persistence/media/transmission-openvpn/config:/config"
+          # Outside /persistence/media, under a directory only the
+          # transmission user can enter: the image makes /config
+          # group-readable for PGID (Jellyfin's group) on every start, and it
+          # holds the PIA credentials.
+          "/persistence/transmission/config:/config"
         ];
         extraOptions = [
           "--cap-add=NET_ADMIN"
@@ -187,7 +203,13 @@
       Restart = lib.mkForce "always";
       RestartSec = 10;
     };
-    unitConfig.RequiresMountsFor = [ "/persistence/media" ];
+    unitConfig.RequiresMountsFor = [ "/persistence/media" "/persistence/transmission" ];
+  };
+
+  systemd.tmpfiles.settings."10-transmission"."/persistence/transmission".d = {
+    user = "transmission";
+    group = "root";
+    mode = "0700";
   };
 
   services.jellyfin = {
@@ -265,6 +287,14 @@
       # Pinned to the media guest's ids so ownership survives the zfs send of
       # the library and Jellyfin's state.
       jellyfin.uid = 998;
+      # Transmission's daemon inside the container runs as this uid (PUID
+      # above), with Jellyfin's group so the library can read its downloads.
+      # The uid nixpkgs reserves for transmission.
+      transmission = {
+        uid = config.ids.uids.transmission;
+        isSystemUser = true;
+        group = "jellyfin";
+      };
       cjlarose = {
         uid = 1000;
         isNormalUser = true;
