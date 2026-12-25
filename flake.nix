@@ -215,7 +215,7 @@
         self.nixosConfigurations.${name}.config.home-manager.users.cjlarose;
 
       nixosConfigsWithCjlarose = [
-        "bots" "cache" "dns" "immich" "media"
+        "bots" "cache" "dns" "immich" "media" "media-hil"
         "splitpro" "ns1010301"
       ];
 
