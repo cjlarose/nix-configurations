@@ -8,26 +8,12 @@
       microvm.vms."minecraft-mellowcatfe" = {
         flake = self;
       };
-      microvm.vms."media" = {
-        flake = self;
-        # Not autostarted: see microvm.autostart below. This per-VM flag is
-        # what actually keeps it out of microvms.target -- microvm.nix adds
-        # every VM with autostart = true (the default) to the autostart list,
-        # and list options merge, so leaving it out of that list alone does
-        # nothing.
-        autostart = false;
-      };
       microvm.vms."intranet-dns" = {
         flake = self;
       };
       microvm.vms."hermes" = {
         flake = self;
       };
-      # media is declared but not autostarted: its Jellyfin and Transmission
-      # moved to media-hil (CJL-63), and a guest coming back on a host reboot
-      # would seed the same torrents from a second PIA session. Kept
-      # declared until the guest is retired, so it can still be started by
-      # hand as a rollback.
       microvm.autostart = [ "pt-docker-cjlarose" "minecraft-mellowcatfe" "intranet-dns" "hermes" ];
     })
     determinate.nixosModules.default
