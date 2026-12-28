@@ -99,6 +99,12 @@ If the top candidate has no English subtitles, check the next one in the same ti
 
 `hdt details <id> --raw` prints the page HTML, for when the text dump looks wrong.
 
+`hdt details` also answers **"is this torrent still on HDT?"** for an info hash you already have, e.g. from an old install's `.torrent` files:
+- **Exit 4** with `hdt: no such torrent` means the site says "Bad ID!": the torrent was deleted, usually because a newer release replaced it.
+- A live torrent prints its rows, including a `peer(s): seeder(s): N , leecher(s): N` line.
+
+For a batch, **pace it** (`sleep 3` between calls) and only check what you'd actually use. One details page per torrent is fine for a few dozen hashes, but not as a crawl.
+
 ## Step 5: Check the ratio
 
 Before fetching anything, check what the pick does to the account's ratio:
