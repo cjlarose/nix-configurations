@@ -558,11 +558,11 @@
         "nixpkgs": "nixpkgs_4"
       },
       "locked": {
-        "lastModified": 1798436396,
-        "narHash": "sha256-YJU9N4NZtEwHoCNbk5jXZ1LlZyGk+calu+QBIYklN+o=",
+        "lastModified": 1798437651,
+        "narHash": "sha256-gxZYYKahHqUnt9GNLNTIZnP6bVK4j8vQhFFNvqjZOKs=",
         "ref": "refs/heads/master",
-        "rev": "c9be331089a1915edf454cfde2ce141d91088426",
-        "revCount": 142,
+        "rev": "0e4a914c2a7f51e34c6647d744334a662a4cb2df",
+        "revCount": 145,
         "type": "git",
         "url": "ssh://git@github.com/monicahung/flightrising"
       },
