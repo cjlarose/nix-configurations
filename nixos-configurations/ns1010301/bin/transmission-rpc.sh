@@ -24,7 +24,12 @@ usage() {
   cat <<'EOF'
 usage: transmission-rpc COMMAND [ARGS]
 
-  add FILE.torrent         add a .torrent; prints {id, name, hashString, duplicate}
+  add [--paused] FILE.torrent
+                           add a .torrent; prints {id, name, hashString, duplicate}.
+                           --paused adds it stopped, for data already on disk
+  verify ID|HASH           hash-check the torrent's files and wait for the check;
+                           prints {name, percentDone}, exits 3 if not 100%
+  start ID|HASH            start (or resume) a stopped torrent
   list                     one line per torrent: id, percent, status, size, name
   get ID|HASH [FIELD...]   one torrent as JSON (default fields cover progress,
                            errors, downloadDir and files)
@@ -71,10 +76,28 @@ get() {
 
 case ${1:-} in
   add)
+    paused=false
+    if [[ ${2:-} == --paused ]]; then paused=true; shift; fi
     [[ -f ${2:-} ]] || usage
-    jq -cn --rawfile m <(base64 -w0 "$2") '{metainfo: $m, paused: false}' \
+    jq -cn --rawfile m <(base64 -w0 "$2") --argjson p "$paused" '{metainfo: $m, paused: $p}' \
       | call torrent-add - \
       | jq '(.["torrent-added"] // .["torrent-duplicate"]) + {duplicate: has("torrent-duplicate")}'
+    ;;
+  verify)
+    [[ -n ${2:-} ]] || usage
+    call torrent-verify "{\"ids\": $(ids "$2")}" >/dev/null
+    # The check is queued, not immediate: give it a moment to leave "stopped"
+    # before treating "not checking" as "done".
+    sleep 10
+    # 1 = queued to check, 2 = checking
+    while [[ $(get "$2" status | jq .status) =~ ^[12]$ ]]; do sleep 30; done
+    t=$(get "$2" name percentDone)
+    jq '{name, percentDone}' <<<"$t"
+    [[ $(jq .percentDone <<<"$t") == 1 ]] || exit 3
+    ;;
+  start)
+    [[ -n ${2:-} ]] || usage
+    call torrent-start "{\"ids\": $(ids "$2")}" >/dev/null
     ;;
   list)
     call torrent-get '{"fields":["id","name","percentDone","status","totalSize","error"]}' \
