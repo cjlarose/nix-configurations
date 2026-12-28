@@ -5,7 +5,7 @@ selectors follow Jackett's hdtorrents.yml definition, the most actively
 maintained description of the site's HTML.
 
   hdt search [--type movie|tv|any] [--imdb] QUERY
-  hdt details ID
+  hdt details ID                       (exit 4: no such torrent)
   hdt download ID [-o PATH]
   hdt status [--size BYTES [--freeleech VALUE]] [--floor RATIO]
 
@@ -248,6 +248,11 @@ def cmd_details(session, args):
     for tag in soup(["script", "style"]):
         tag.decompose()
     table = soup.select_one("table.listadetails")
+    if table is None and "Bad ID!" in soup.get_text():
+        # What the site says for an info hash it doesn't have: the torrent
+        # was deleted, or never existed.
+        print(f"hdt: no such torrent: {args.id}", file=sys.stderr)
+        sys.exit(4)
     if table is None:
         print("hdt: no details table; dumping the whole page", file=sys.stderr)
         print(tidy(soup))
