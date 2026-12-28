@@ -1,4 +1,4 @@
-{ nixpkgs, sharedOverlays, stateVersion, pce, system, additionalPackages, pkgs, ... }: {
+{ nixpkgs, sharedOverlays, stateVersion, pce, fr, system, additionalPackages, pkgs, ... }: {
   imports = [
     ./hardware-configuration.nix
   ];
@@ -6,6 +6,10 @@
   networking = {
     hostName = "bots";
     hostId = "d202c7d5";
+    # AdGuard, so ads don't slow down the FR browser runs. These come
+    # ahead of the DHCP-issued resolver (pfSense unbound), which stays as the
+    # fallback.
+    nameservers = [ "192.168.2.104" ];
     firewall.allowedTCPPorts = [
       80 # nginx
       443 # nginx
@@ -285,6 +289,60 @@
       User = "bot";
       Restart = "always";
       RestartSec = "10s";
+    };
+  };
+
+  systemd.services."fr-discord-bot" = {
+    description = "FR discord bot";
+    wantedBy = [ "multi-user.target" ];
+    # Give up (leave the unit failed) after 5 restarts within an hour rather
+    # than crash-looping indefinitely on a persistent failure like a revoked
+    # Discord token.
+    startLimitIntervalSec = 3600;
+    startLimitBurst = 5;
+    serviceConfig = {
+      StandardInput = "null";
+      StandardOutput = "journal";
+      StandardError = "journal";
+      WorkingDirectory = "~";
+      ExecStart = ''
+        ${pkgs.bash}/bin/bash -c 'source ~/.config/fr/.env && \
+        exec ${fr.packages.${system}.default}/bin/discord_bot'
+      '';
+      Type = "exec";
+      User = "bot";
+      Restart = "always";
+      RestartSec = "10s";
+    };
+  };
+
+  # Checks hourly; run_if_scheduled starts the daily run once the start hour
+  # set through the Discord bot has passed and there hasn't been a run today.
+  systemd.timers."fr-dailies" = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "hourly";
+      Unit = "fr-dailies.service";
+    };
+  };
+
+  systemd.services."fr-dailies" = {
+    description = "FR daily run";
+    # Chromium runs headful on the TigerVNC display.
+    wants = [ "tigervnc-server.service" "network-online.target" ];
+    after = [ "tigervnc-server.service" "network-online.target" ];
+    script = ''
+      set -eu
+
+      source ~/.config/fr/.env
+      exec ${fr.packages.${system}.default}/bin/run_if_scheduled
+    '';
+    serviceConfig = {
+      Type = "oneshot";
+      User = "bot";
+      WorkingDirectory = "~";
+      # Bonding every familiar takes several hours; this only stops a hung run.
+      TimeoutStartSec = "8h";
     };
   };
 

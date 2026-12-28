@@ -50,6 +50,9 @@
     pce = {
       url = "git+ssh://git@github.com/cjlarose/pixel-cats-end-automation";
     };
+    fr = {
+      url = "git+ssh://git@github.com/monicahung/flightrising";
+    };
     cs-automation = {
       url = "git+ssh://git@github.com/cjlarose/cs-automation";
     };
@@ -164,6 +167,7 @@
     nixpkgs-26-05,
     nixpkgs-26-11,
     nixpkgs-unstable,
+    fr,
     pce,
     self,
     tfenv,
@@ -226,7 +230,7 @@
     in {
       nixosConfigurations = (
         import ./nixos-configurations {
-          inherit nixpkgs-26-05 nixpkgs-26-11 sharedOverlays additionalPackages home-manager-26-05 home-manager-26-11 pce impermanence disko determinate nix-minecraft microvm hermes-agent picktrace-nix-configurations cjlarose-llm-wiki cjlarose-home-manager-modules harness-config self;
+          inherit nixpkgs-26-05 nixpkgs-26-11 sharedOverlays additionalPackages home-manager-26-05 home-manager-26-11 pce fr impermanence disko determinate nix-minecraft microvm hermes-agent picktrace-nix-configurations cjlarose-llm-wiki cjlarose-home-manager-modules harness-config self;
         }
       );
 

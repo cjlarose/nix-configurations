@@ -5,6 +5,7 @@
   additionalPackages,
   home-manager-26-05,
   home-manager-26-11,
+  fr,
   pce,
   impermanence,
   disko,
@@ -26,7 +27,7 @@ let
     "bots" = nixpkgs-26-05.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
-        inherit sharedOverlays additionalPackages pce impermanence disko;
+        inherit sharedOverlays additionalPackages pce fr impermanence disko;
         nixpkgs = nixpkgs-26-05;
         home-manager = home-manager-26-05;
         stateVersion = "23.11";
