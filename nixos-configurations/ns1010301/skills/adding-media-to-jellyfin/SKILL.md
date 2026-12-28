@@ -50,6 +50,13 @@ Shows/<Show> (<Year>)/Season <N>/<Show> S<NN>E<NN> - Compact.mkv
 
 Each movie filename must begin with its folder name character for character, or Jellyfin treats the files as separate items.
 
+A file holding **two episodes** (a double-length premiere or finale, released as `S06E01E02`) is named with the range, `<Show> S06E01-E02.mkv` (and `- Original`/`- Compact` as usual). Jellyfin lists it as both episodes. Don't split it, and don't link it twice.
+
+A movie release can also carry **bonus features**, e.g. a short film or a featurette alongside the main file: the How to Train Your Dragon remux also contains *Legend of the Boneknapper Dragon*. Probe every video file in the release, not just the largest. Then:
+- A standalone short gets its **own movie folder** under its own title and year.
+- A featurette goes in an `extras/` folder inside the film's folder.
+- Never name an extra as the film: it would show up as a second version.
+
 Episode versions group only on Jellyfin 12.0 and later; 10.11 lists each version as its own episode, which breaks "next episode". media-hil runs 12.x for this. If it is ever back on 10.11, don't add episode Compact versions.
 
 The labels are chosen for their sort order. Jellyfin lists versions alphabetically and plays the first by default, so `Compact` (C) is the default and `Original` (O) is one click away in the version picker. Don't use resolution-style labels like `1080p` — those sort by resolution instead, and both versions are usually the same resolution.
