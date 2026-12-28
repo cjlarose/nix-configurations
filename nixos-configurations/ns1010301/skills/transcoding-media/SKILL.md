@@ -66,7 +66,9 @@ The filter is for a `5.1(side)` first audio track; adjust the audio arguments to
 
 - **`-crf 22 -maxrate 10M -bufsize 20M`**: quality-targeted, but with peaks capped at 10 Mbps so the stream stays inside what the home connection carries even through its dips. CRF alone sets no ceiling — a grainy film at CRF 22 can spike well past 15 Mbps.
 - **`-preset medium`**: use `slow` for better compression when there's time, or `faster` (about twice as fast, somewhat larger files) for a big backlog.
-- **`-c:a aac -b:a 384k`**: AAC keeps 5.1 at a fraction of DTS-HD MA's bitrate, and direct-plays everywhere. 384k is sized for 5.1; **stereo tracks get 192k**, and **mono tracks 128k** — 384k on fewer channels is wasted, and ffmpeg's AAC encoder saturates trying to reach it. When the source mixes layouts (say a 5.1 main track plus a stereo commentary), set each audio track by its channel count with per-stream options, e.g. `-b:a:0 384k -b:a:1 192k`; check the layouts in the Step 1 probe output.
+- **`-c:a aac -b:a 384k`**: AAC keeps 5.1 at a fraction of DTS-HD MA's bitrate, and direct-plays everywhere. 384k is sized for 5.1; **stereo tracks get 192k**, and **mono tracks 128k** — 384k on fewer channels is wasted, and ffmpeg's AAC encoder saturates trying to reach it.
+  - **7.1 tracks** (most recent TrueHD/Atmos and DTS-HD MA 7.1 remuxes) stay **AAC 7.1 at 512k**, with no filter. ffmpeg's `7.1` layout is one AAC describes natively. Challengers' Compact was made this way.
+  - **6.1 tracks** (7 channels, e.g. DTS-HD MA 6.1 on Top Gun) have no standard AAC configuration, so they'd get the same PCE treatment as `5.1(side)`. Downmix to 5.1 at 384k: `-b:a:<n> 384k -filter:a:<n> aformat=channel_layouts=5.1`. The same filter, with the matching layout, handles any other odd layout. When the source mixes layouts (say a 5.1 main track plus a stereo commentary), set each audio track by its channel count with per-stream options, e.g. `-b:a:0 384k -b:a:1 192k`; check the layouts in the Step 1 probe output.
 - **5.1(side) tracks need `-filter:a:<n> channelmap=channel_layout=5.1`**, one per such track (`<n>` is its position among the audio tracks). Blu-ray 5.1 is almost always `5.1(side)`, which no AAC channel configuration describes, so ffmpeg's encoder signals it with a PCE (program config element) instead. Desktop players cope, but iOS rejects it, and Jellyfin copies the track into the stream unchanged, so the Compact version won't start in Moonfin for iOS while the Original plays fine. The filter relabels the side channels as back channels, which is what AAC's standard 5.1 means anyway. Put it only on the `5.1(side)` tracks: channelmap fails on a track with a different channel count. If media-transcode reports an `unknown` layout, this filter is what was missing on that track.
 - **`-map 0:v:0 -map '0:a?' -map '0:s?'`**: the main video, plus every audio and subtitle track rather than ffmpeg's default pick of one each. `:v:0` skips embedded cover-art streams; `?` tolerates a source with no subtitles. Keeping image subtitles (PGS) matters here: a client that can't render them makes Jellyfin burn them in, a live transcode media-hil's CPU can barely sustain.
 - **`-c:s copy`**: subtitles pass through untouched (valid in MKV).
@@ -110,6 +112,10 @@ sudo journalctl -u transcode-<slug> -o cat | grep -E '^(out_time|speed)=' | tail
 ```
 
 The journal is root-only here, hence the sudo.
+
+For a backlog too long to babysit (a whole library backfill), run the loop itself as a transient unit, so it survives the session: `sudo systemd-run --unit=<name> --uid=cjlarose --gid=users --setenv=HOME=/home/cjlarose --setenv=PATH=/run/wrappers/bin:/etc/profiles/per-user/cjlarose/bin:/run/current-system/sw/bin <script>`.
+- **`/run/wrappers/bin` must come first in PATH.** Without it, `sudo` resolves to the store binary, which isn't setuid, and every `media-transcode` fails at once with "sudo must be owned by uid 0 and have the setuid bit set".
+- `ssh media-hil` works there without an agent, because the key in `~/.ssh` is unencrypted.
 
 ## Step 3: Refresh the Jellyfin library
 
