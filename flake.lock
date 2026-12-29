@@ -1001,11 +1001,11 @@
     "intranetHosts": {
       "flake": false,
       "locked": {
-        "lastModified": 1798533774,
-        "narHash": "sha256-2FsPYXXS3dX2DOt6W4Ob/Bda12XryreWsbSVMEC1M/c=",
+        "lastModified": 1798533920,
+        "narHash": "sha256-oUPfpXRHnaWk8VXZzR2juvx86qAD5Nb+UGfv4Hh1CEY=",
         "ref": "refs/heads/main",
-        "rev": "85608393da6ca35f55e5c37b98f69cfa23e31181",
-        "revCount": 45,
+        "rev": "998d5bbf3197b9de47c093893ded26b37bb17e69",
+        "revCount": 47,
         "type": "git",
         "url": "ssh://git@github.com/cjlarose/intranet-hosts"
       },
