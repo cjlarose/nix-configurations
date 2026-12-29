@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ pkgs, lib, ... }:
 let
   switcherScript = pkgs.writeScriptBin "karabiner-profile-switcher" ''
     #!${pkgs.python3}/bin/python3
@@ -8,7 +8,16 @@ in
 {
   home.packages = [ switcherScript ];
 
-  home.file.".config/karabiner/karabiner.json".source = ./karabiner/karabiner.json;
+  # Karabiner-Elements rewrites karabiner.json itself (from its Settings UI,
+  # and from `karabiner_cli --select-profile` in the profile switcher), so it
+  # can't be a read-only symlink into the nix store. Install a writable copy
+  # instead; each activation resets it to the version in this repo.
+  home.activation.karabinerConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    target="$HOME/.config/karabiner/karabiner.json"
+    run mkdir -p "$(dirname "$target")"
+    run rm -f "$target"
+    run install -m 600 ${./karabiner/karabiner.json} "$target"
+  '';
   home.file.".config/karabiner-profile-switcher/config.json".source = ./karabiner/profile-switcher-config.json;
 
   launchd.agents.karabiner-profile-switcher = {
