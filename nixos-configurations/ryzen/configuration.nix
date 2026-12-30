@@ -23,6 +23,21 @@
     networkConfig.DHCP = "ipv4";
   };
 
+  # Wake-on-LAN on the onboard NIC (CJL-80); the BIOS side is "Power On By
+  # PCI-E". Not networking.interfaces.<name>.wakeOnLan: under networkd it
+  # emits a .link matching `name` (not `Name`) on the post-rename interface
+  # name, which nothing has when .link files are applied. A .link replaces
+  # 99-default.link for the device it matches, so carry its naming policy.
+  systemd.network.links."10-lan" = {
+    matchConfig.MACAddress = "04:d9:f5:1f:22:4d";
+    linkConfig = {
+      NamePolicy = "keep kernel database onboard slot path";
+      AlternativeNamesPolicy = "database onboard slot path mac";
+      MACAddressPolicy = "persistent";
+      WakeOnLan = "magic";
+    };
+  };
+
   time.timeZone = "America/Los_Angeles";
 
   system.stateVersion = stateVersion;
