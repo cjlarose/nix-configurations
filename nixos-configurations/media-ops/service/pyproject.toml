@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "media-ops"
+version = "0.1.0"
+description = "Media request service: the source of truth for requests, torrents, library items and Compact jobs"
+requires-python = ">=3.12"
+
+[project.scripts]
+media-ops-api = "media_ops.api:main"
+media-ops-token = "media_ops.auth:main"
+
+[tool.setuptools]
+packages = ["media_ops"]

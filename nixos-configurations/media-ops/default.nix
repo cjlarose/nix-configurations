@@ -2,6 +2,7 @@
   imports = [
     microvm.nixosModules.microvm
     ./configuration.nix
+    ./service.nix
   ];
 
   microvm.hypervisor = "qemu";
