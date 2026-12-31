@@ -2,8 +2,8 @@
   # Home of the media request service: request, download and Compact-queue
   # state, and the Compact encodes themselves. Transmission, Jellyfin and the
   # library stay on media-hil, which this guest reaches over the tailnet. Its
-  # clients (hermes and Claude Code on ns1010301) reach it on the microvm
-  # bridge. Nothing listens yet; the service comes with its own change.
+  # clients (hermes and Claude Code on ns1010301) reach its API
+  # (service.nix) on the microvm bridge.
 
   networking = {
     hostName = "media-ops";
