@@ -13,8 +13,15 @@ EPISODE = re.compile(r"\bS(\d{1,3})E(\d{1,4})(?:-?E(\d{1,4}))?\b", re.I)
 VIDEO = (".mkv", ".mp4", ".m4v", ".avi", ".ts", ".mov")
 
 
+# Latin letters NFKD leaves whole, so "Æon Flux" still matches "Aeon Flux".
+LIGATURES = str.maketrans({"æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE",
+                           "ø": "o", "Ø": "O", "ß": "ss", "ł": "l",
+                           "Ł": "L", "đ": "d", "Đ": "D", "þ": "th",
+                           "Þ": "TH"})
+
+
 def normalize(title):
-    folded = unicodedata.normalize("NFKD", title)
+    folded = unicodedata.normalize("NFKD", title.translate(LIGATURES))
     folded = "".join(c for c in folded if not unicodedata.combining(c))
     folded = folded.casefold().replace("&", " and ")
     if not any(c.isalpha() and not "a" <= c <= "z" for c in folded):
@@ -71,9 +78,12 @@ def folder_matches(folder, wanted):
         and normalize(m.group(1)) == normalize(wanted["title"])
 
 
-def season_folders(season):
+def season_number(folder):
     # Jellyfin files season 0 as specials under either name.
-    return {f"Season {season}"} | ({"Specials"} if season == 0 else set())
+    if folder == "Specials":
+        return 0
+    m = re.fullmatch(r"Season (\d{1,3})", folder, re.I)
+    return int(m.group(1)) if m else None
 
 
 def library_matches(entries, wanted):
@@ -98,8 +108,7 @@ def library_matches(entries, wanted):
         if wanted["kind"] == "movie":
             found.append(entry["path"])
             continue
-        if len(parts) != 4 \
-                or parts[2] not in season_folders(wanted["season"]):
+        if len(parts) != 4 or season_number(parts[2]) != wanted["season"]:
             continue
         if wanted["kind"] == "season":
             found.append(entry["path"])
@@ -112,3 +121,79 @@ def library_matches(entries, wanted):
         if first <= wanted["episode"] <= last:
             found.append(entry["path"])
     return sorted(found)
+
+
+# A file claiming more episodes than this is misnamed, not a box set.
+MAX_RANGE = 50
+
+
+def catalog(entries):
+    """What the library holds, title by title, from the librarian's `ls`.
+
+    Every `<Title> (<Year>)` folder with a video in it is a title, however
+    its files are named, so nothing the duplicate check would find goes
+    missing here. Movies list their playable labeled versions ("Compact",
+    "Original"; none for a lone unlabeled file); shows list the playable
+    episodes each season has, a multi-episode file counting for each
+    episode in its range. A title with nothing playable (every link
+    dangling, or only extras) is listed with available false.
+    """
+    titles = {}
+    for entry in entries:
+        parts = entry["path"].split("/")
+        if not parts[-1].lower().endswith(VIDEO) or len(parts) < 3 \
+                or parts[0] not in ("Movies", "Shows"):
+            continue
+        m = FOLDER.match(parts[1])
+        if not m:
+            continue
+        kind = "movie" if parts[0] == "Movies" else "show"
+        item = titles.setdefault((kind, parts[1]), {
+            "kind": kind, "title": m.group(1), "year": int(m.group(2)),
+            "available": False,
+            **({"versions": set()} if kind == "movie" else {"seasons": {}})})
+        # A dangling link is in the library but cannot play, and an extra
+        # does not make its film playable.
+        if entry.get("dangling") or (kind == "movie" and len(parts) != 3):
+            continue
+        item["available"] = True
+        stem = parts[-1].rsplit(".", 1)[0]
+        if kind == "movie":
+            if stem.startswith(parts[1] + " - "):
+                item["versions"].add(stem[len(parts[1]) + 3:])
+            continue
+        season = season_number(parts[2]) if len(parts) == 4 else None
+        ep = EPISODE.search(parts[3]) if season is not None else None
+        if not ep or int(ep.group(1)) != season:
+            continue
+        first = int(ep.group(2))
+        last = int(ep.group(3) or first)
+        if not first <= last < first + MAX_RANGE:
+            last = first
+        item["seasons"].setdefault(season, set()).update(
+            range(first, last + 1))
+    out = []
+    for item in titles.values():
+        if item["kind"] == "movie":
+            item["versions"] = sorted(item["versions"])
+        else:
+            item["seasons"] = [{"season": n, "episodes": sorted(eps)}
+                               for n, eps in sorted(item["seasons"].items())]
+        out.append(item)
+    return sorted(out, key=lambda t: (normalize(t["title"]), t["year"]))
+
+
+def search_words(text):
+    """A query's normalized words, and its year if it ends "(1989)"."""
+    m = FOLDER.match(text.strip())
+    year = int(m.group(2)) if m else None
+    words = [normalize(w) for w in (m.group(1) if m else text).split()]
+    return [w for w in words if w], year
+
+
+def search_catalog(titles, words=(), year=None, kind=None):
+    """Titles containing every word, in order or not, by year and kind."""
+    return [t for t in titles
+            if all(w in normalize(t["title"]) for w in words)
+            and (year is None or t["year"] == year)
+            and (kind is None or t["kind"] == kind)]

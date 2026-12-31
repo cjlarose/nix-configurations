@@ -8,6 +8,10 @@
     GET  /requests/<id>             status with ETAs; ?events=1 adds the log
     POST /requests/<id>/announced   {"state": ...}: the client has told its
                                     requester about this state
+    GET  /library                   what the library holds, however it got
+                                    there: ?q= (title words; a trailing
+                                    "(1989)" is the year) &year= (a show's
+                                    first-air year) &kind=movie|show
     GET  /health                    no token needed
 
 Every call but /health needs `Authorization: Bearer <token>`; the client
@@ -195,6 +199,32 @@ class Service:
             unannounced=query.get("unannounced") == ["1"], limit=limit)
         return 200, {"requests": [status.request_summary(r) for r in rows]}
 
+    def library(self, query):
+        unknown = set(query) - {"q", "year", "kind"}
+        if unknown:
+            raise HTTPError(400, f"unknown parameters: "
+                                 f"{', '.join(sorted(unknown))}; "
+                                 "use q, year and kind")
+        words, year = [], None
+        text = query.get("q", [None])[-1]
+        if text is not None:
+            if len(text) > 200:
+                raise HTTPError(400, "q is over 200 characters")
+            words, year = matching.search_words(text)
+            if not words:
+                raise HTTPError(400, "q has no letters or digits")
+        if "year" in query:
+            if not re.fullmatch(r"\d{4}", query["year"][-1]):
+                raise HTTPError(400, "year must be four digits")
+            year = int(query["year"][-1])
+        kind = query.get("kind", [None])[-1]
+        if kind not in (None, "movie", "show"):
+            raise HTTPError(400, "kind must be movie or show")
+        titles = matching.catalog(self.media_hil.library())
+        return 200, {
+            "titles": matching.search_catalog(titles, words, year, kind),
+            "library_titles": len(titles)}
+
     def announced(self, conn, client, request_id, body):
         if not isinstance(body, dict) or set(body) != {"state"} \
                 or body["state"] not in db.STATES:
@@ -266,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(401, "missing or unknown bearer token")
         self.client_name = client
         service = self.server.service
+        if url.path == "/library" and method == "GET":
+            return service.library(query)
         conn = service.connect()
         try:
             if url.path == "/requests" and method == "POST":

@@ -224,6 +224,78 @@ class TestMatching(unittest.TestCase):
         self.assertEqual(len(matching.library_matches(
             entries, show("episode", 0, 1))), 1)
 
+    def test_catalog(self):
+        entries = [
+            {"path": "Movies/Arrival (2016)/Arrival (2016) - Original.mkv",
+             "target": "/x", "dangling": False},
+            {"path": "Movies/Arrival (2016)/Arrival (2016) - Compact.mkv",
+             "size": 1},
+            {"path": "Movies/Arrival (2016)/extras/Making Of.mkv",
+             "size": 1},
+            {"path": "Movies/Heat (1995)/heat 1995.MKV", "size": 1},
+            {"path": "Movies/Gone (2001)/Gone (2001).mkv", "target": "/y",
+             "dangling": True},
+            {"path": "Movies/When Harry Met Sally... (1989)/When Harry Met "
+                     "Sally... (1989) - Compact.mkv", "size": 1},
+            {"path": "Shows/Suits (2011)/Season 4/Suits S04E01 - "
+                     "Compact.en.sdh.srt", "size": 1},
+            {"path": "Shows/Suits (2011)/Season 04/Suits S04E02.mkv",
+             "size": 1},
+            {"path": "Shows/Suits (2011)/Season 6/Suits S06E01-E02.mkv",
+             "size": 1},
+            {"path": "Shows/Suits (2011)/Season 6/Suits S06E09-E03.mkv",
+             "size": 1},
+            {"path": "Shows/Suits (2011)/Specials/Suits S00E03.mkv",
+             "size": 1},
+            {"path": "Shows/Odd (2020)/Odd 01.mkv", "size": 1},
+            {"path": "Shows/Odd (2020)/season 2/Odd S02E01.mkv",
+             "target": "/z", "dangling": True},
+            {"path": "Movies/Extra (1990)/extras/Trailer.mkv", "size": 1},
+        ]
+        titles = matching.catalog(entries)
+        self.assertEqual(titles, [
+            {"kind": "movie", "title": "Arrival", "year": 2016,
+             "available": True, "versions": ["Compact", "Original"]},
+            {"kind": "movie", "title": "Extra", "year": 1990,
+             "available": False, "versions": []},
+            {"kind": "movie", "title": "Gone", "year": 2001,
+             "available": False, "versions": []},
+            {"kind": "movie", "title": "Heat", "year": 1995,
+             "available": True, "versions": []},
+            {"kind": "show", "title": "Odd", "year": 2020,
+             "available": True, "seasons": []},
+            {"kind": "show", "title": "Suits", "year": 2011,
+             "available": True, "seasons": [
+                 {"season": 0, "episodes": [3]},
+                 {"season": 4, "episodes": [2]},
+                 {"season": 6, "episodes": [1, 2, 9]}]},
+            {"kind": "movie", "title": "When Harry Met Sally...",
+             "year": 1989, "available": True, "versions": ["Compact"]},
+        ])
+        # Everything the duplicate check finds, the catalog lists.
+        heat = movie("Heat", 1995)
+        self.assertTrue(matching.library_matches(entries, heat))
+        self.assertTrue(matching.library_matches(
+            entries, show("season", 4)))
+
+        def find(text, **kw):
+            words, year = matching.search_words(text)
+            return [t["title"] for t in matching.search_catalog(
+                titles, words, kw.get("year", year), kw.get("kind"))]
+        self.assertEqual(find("arriv"), ["Arrival"])
+        self.assertEqual(find("when harry met sally (1989)"),
+                         ["When Harry Met Sally..."])
+        self.assertEqual(find("sally harry"), ["When Harry Met Sally..."])
+        self.assertEqual(find("suits", kind="movie"), [])
+        self.assertEqual(find("heat", year=1996), [])
+        self.assertEqual(len(matching.search_catalog(titles)), 7)
+
+    def test_ligatures(self):
+        self.assertEqual(matching.normalize("Æon Flux"),
+                         matching.normalize("Aeon Flux"))
+        self.assertEqual(matching.normalize("Amélie Ørsted"),
+                         "amelieorsted")
+
 
 class TestStatus(TempDB):
     def add_job(self, rid, state, started=None, progress=None, dest=None):
@@ -386,6 +458,22 @@ class TestAPI(unittest.TestCase):
         # A duplicate of a live request needs no library read.
         code, out = self.request()
         self.assertEqual((code, out["duplicate"]), (200, "request"))
+
+    def test_library(self):
+        code, out = self.call("GET", "/library?q=ALIEN+(1979)")
+        self.assertEqual((code, out), (200, {"titles": [
+            {"kind": "movie", "title": "Alien", "year": 1979,
+             "available": True, "versions": ["Original"]}],
+            "library_titles": 1}))
+        self.assertEqual(self.call("GET", "/library?kind=show")[1],
+                         {"titles": [], "library_titles": 1})
+        self.assertEqual(len(self.call(
+            "GET", "/library?kind=movie&year=1979")[1]["titles"]), 1)
+        for bad in ("q=...", "year=79", "kind=episode", "title=Alien"):
+            self.assertEqual(self.call("GET", f"/library?{bad}")[0], 400)
+        self.assertEqual(self.call("GET", "/library", token=None)[0], 401)
+        self.media_hil.down = True
+        self.assertEqual(self.call("GET", "/library")[0], 503)
 
     def test_ready_is_not_a_duplicate(self):
         rid = self.request(kind="season", title="Suits", year=2011,
