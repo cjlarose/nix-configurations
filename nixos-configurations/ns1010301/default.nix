@@ -14,7 +14,10 @@
       microvm.vms."hermes" = {
         flake = self;
       };
-      microvm.autostart = [ "pt-docker-cjlarose" "minecraft-mellowcatfe" "intranet-dns" "hermes" ];
+      microvm.vms."media-ops" = {
+        flake = self;
+      };
+      microvm.autostart = [ "pt-docker-cjlarose" "minecraft-mellowcatfe" "intranet-dns" "hermes" "media-ops" ];
     })
     determinate.nixosModules.default
     (import ./disk-config.nix { inherit disko; })

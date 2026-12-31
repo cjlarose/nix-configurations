@@ -74,6 +74,9 @@
         "tank/home".useTemplate = [ "workspaces" ];
         "tank/microvms/pt-docker-cjlarose/home".useTemplate = [ "workspaces" ];
         "tank/persistence".useTemplate = [ "daily-only" ];
+        # The media request service's database, the source of truth for
+        # requests; its scratch dataset is deliberately left out.
+        "tank/microvms/media-ops/state".useTemplate = [ "daily-only" ];
       };
     };
 
