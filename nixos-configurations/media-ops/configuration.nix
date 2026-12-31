@@ -22,6 +22,25 @@
     };
   };
 
+  # media-hil, where Transmission, Jellyfin and the library live, by its
+  # tailnet address: tailscale here runs without MagicDNS.
+  networking.hosts."100.99.176.27" = [ "media-hil" ];
+
+  # `ssh media-hil <verb> ...` as the service account. On media-hil the key is
+  # pinned to a forced command (nixos-configurations/media-hil/librarian.nix);
+  # the private key was generated in the guest and never leaves it.
+  programs.ssh.knownHosts.media-hil = {
+    hostNames = [ "media-hil" "100.99.176.27" ];
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+VGFdXAn+laKyykBuktRkNJXGjDMD2oc2PH5Hy3yR0";
+  };
+  programs.ssh.extraConfig = ''
+    Host media-hil
+      User media-ops
+      IdentityFile /persistence/secrets/media-hil_ed25519
+      IdentitiesOnly yes
+      BatchMode yes
+  '';
+
   system.stateVersion = stateVersion;
 
   nixpkgs.overlays = sharedOverlays;

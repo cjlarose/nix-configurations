@@ -1,6 +1,7 @@
 { nixpkgs, sharedOverlays, stateVersion, system, additionalPackages, pkgs, config, lib, ... }: {
   imports = [
     ./hardware-configuration.nix
+    ./librarian.nix
   ];
 
   # Kimsufi KS-STOR in OVH Hillsboro, standing in for the media microvm on
@@ -113,14 +114,6 @@
     # in place; full encodes run on ns1010301's faster CPU. System-wide
     # because it runs as the Jellyfin uid.
     ffmpeg
-    (writeShellScriptBin "jellyfin-refresh" ''
-      set -euo pipefail
-      source /persistence/secrets/jellyfin.env
-      ${curl}/bin/curl -sf -o /dev/null \
-        -X POST "http://localhost:8096/Library/Refresh" \
-        -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\""
-      echo "Library scan triggered"
-    '')
   ];
 
   services.openssh = {
