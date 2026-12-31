@@ -344,8 +344,8 @@ in
     home.stateVersion = stateVersion;
     programs.git = {
       enable = true;
-      userName = "Bingus Bongus";
-      userEmail = "bingy@cjlarose.dev";
+      userName = "Miffy";
+      userEmail = "miffy@cjlarose.dev";
       extraConfig = {
         init.defaultBranch = "main";
         pull.ff = "only";
