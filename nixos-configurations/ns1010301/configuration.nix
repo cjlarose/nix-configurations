@@ -19,6 +19,7 @@
           41643  # tailscale for minecraft-mellowcatfe guest
           41645  # tailscale for hermes guest
           41646  # tailscale for intranet-dns guest
+          41647  # tailscale for media-ops guest
         ];
       };
       interfaces."microvm".allowedUDPPorts = [
@@ -71,6 +72,11 @@
           destination = "10.0.0.6:41646";
           proto = "udp";
           sourcePort = 41646;
+        }
+        {
+          destination = "10.0.0.7:41647";
+          proto = "udp";
+          sourcePort = 41647;
         }
       ];
     };
@@ -331,6 +337,44 @@
     fsType = "zfs";
   };
 
+  # media-ops's shares, created like the nixos datasets above under a new
+  # parent. Scratch also gets a quota, which is what bounds it (one fetched
+  # source and one Compact at a time), and caches only metadata in the ARC:
+  # each source is read once, so caching its data would only push the other
+  # guests' data out of the host's cache.
+  #   zfs create -o canmount=off tank/microvms/media-ops
+  #   zfs create -o mountpoint=legacy -o acltype=posix -o xattr=sa \
+  #     tank/microvms/media-ops/<share>
+  #   zfs set quota=200G primarycache=metadata tank/microvms/media-ops/scratch
+  fileSystems."/var/lib/microvms/media-ops/nix-rw-store" = {
+    device = "tank/microvms/media-ops/nix-rw-store";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media-ops/ssh" = {
+    device = "tank/microvms/media-ops/ssh";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media-ops/tailscale" = {
+    device = "tank/microvms/media-ops/tailscale";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media-ops/secrets" = {
+    device = "tank/microvms/media-ops/secrets";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media-ops/nixos" = {
+    device = "tank/microvms/media-ops/nixos";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media-ops/state" = {
+    device = "tank/microvms/media-ops/state";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media-ops/scratch" = {
+    device = "tank/microvms/media-ops/scratch";
+    fsType = "zfs";
+  };
+
   # Each guest's /var/log (the persist-log share), created like the nixos
   # datasets above:
   #   zfs create -o mountpoint=legacy -o acltype=posix -o xattr=sa \
@@ -349,6 +393,10 @@
   };
   fileSystems."/var/lib/microvms/intranet-dns/log" = {
     device = "tank/microvms/intranet-dns/log";
+    fsType = "zfs";
+  };
+  fileSystems."/var/lib/microvms/media-ops/log" = {
+    device = "tank/microvms/media-ops/log";
     fsType = "zfs";
   };
 
@@ -488,6 +536,22 @@
   # boot once VMs start (on any kernel). Disable it (the OpenZFS default) so
   # copy_file_range falls back to a plain copy. Ref openzfs/zfs#16680
   boot.extraModprobeConfig = "options zfs zfs_bclone_enabled=0";
+
+  # media-ops runs long libx264 encodes on 8 vcpus. Its VM and virtiofsd run in
+  # a top-level slice with a low CPU weight, so under contention an encode gets
+  # 20 shares against 100 each for user.slice (interactive work) and
+  # system.slice (the other guests and services); on an idle host the weight
+  # changes nothing and it still gets all 8. A weight on the unit itself would
+  # only compete inside system-microvm.slice, and would turn on the cpu
+  # controller for every service in system.slice. No IOWeight: the NVMe uses the
+  # none scheduler with no io.cost, and ZFS writes from its own threads, so it
+  # would have no effect. The slice name has no dash because systemd reads a
+  # dash as nesting (media-ops.slice would sit inside media.slice). These merge
+  # into the drop-ins microvm.nix already writes for each declared VM
+  # (overrideStrategy = "asDropin").
+  systemd.slices.mediaops.sliceConfig.CPUWeight = 20;
+  systemd.services."microvm@media-ops".serviceConfig.Slice = "mediaops.slice";
+  systemd.services."microvm-virtiofsd@media-ops".serviceConfig.Slice = "mediaops.slice";
 
   programs.ssh.startAgent = true;
 
