@@ -77,8 +77,14 @@ in
     # Static file server (nginx) is reachable only over the tailnet — open 443
     # on tailscale0 only, never on the microvm bridge or any public path.
     firewall.interfaces.tailscale0.allowedTCPPorts = [ 443 ];
-    # Hermes API server — LAN only (microvm bridge, 10.0.0.0/24).
-    firewall.interfaces.enp0s11.allowedTCPPorts = [ 8642 ];
+    # Hermes API server — LAN only (microvm bridge, 10.0.0.0/24). Matched by
+    # source subnet rather than interface name: the NIC's predictable name
+    # comes from its PCI slot, which shifts whenever a microvm share or volume
+    # is added (enp0s11 became enp0s13 that way, silently closing the port).
+    # The API also binds only to 10.0.0.5, so this is the second layer.
+    firewall.extraCommands = ''
+      iptables -A nixos-fw -p tcp -s 10.0.0.0/24 --dport 8642 -j nixos-fw-accept
+    '';
   };
 
   systemd.network.enable = true;
