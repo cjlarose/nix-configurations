@@ -147,7 +147,7 @@ in
     port = 41645;
   };
 
-  # Static file server for bingy.mellowcatfe.com. Serves generated HTML out of
+  # Static file server for miffy.mellowcatfe.com. Serves generated HTML out of
   # /var/lib/hermes/www over the tailnet only. The webroot MUST live under
   # /var/lib/hermes: the hermes-agent service runs the agent's terminal/file
   # tools in a hardened mount namespace whose only writable path is its home
@@ -165,8 +165,8 @@ in
   # The www dir itself is hermes:nginx 2750 setgid so generated files inherit
   # group nginx and are readable by the web server.
   #
-  # Public DNS (DigitalOcean A record) points bingy.mellowcatfe.com at this
-  # guest's *tailnet* IP (100.66.120.5), not ns1010301's public IP — so the site
+  # Public DNS points miffy.mellowcatfe.com (a CNAME for hermes.cjlarose.dev) at
+  # this guest's *tailnet* IP (100.66.120.5), not ns1010301's public IP — so the site
   # is reachable only by tailnet members (owner + anyone the node is shared with),
   # the same "auth = tailnet reachability" model as jellyfin.cjlarose.dev. There is
   # no app-layer auth.
@@ -175,21 +175,26 @@ in
   # reachable from Let's Encrypt's HTTP validators, so only the DNS challenge can
   # succeed. Reuses the fleet's DigitalOcean token (full-zone scope, also used by
   # media/splitpro). Same idiom as splitpro's certs.
+  #
+  # bingy.mellowcatfe.com is the site's old name, kept only as a redirect so links
+  # already posted keep working. It has its own cert so that retiring it is
+  # deleting its cert and vhost, without reissuing miffy's.
   security.acme = {
     acceptTerms = true;
-    defaults.email = "cjlarose@gmail.com";
-    certs."bingy.mellowcatfe.com" = {
+    defaults = {
+      email = "cjlarose@gmail.com";
       dnsPropagationCheck = false;
       dnsProvider = "digitalocean";
       dnsResolver = "1.1.1.1:53";
-      domain = "bingy.mellowcatfe.com";
       environmentFile = "/persistence/secrets/digitalocean.secret";
     };
+    certs."miffy.mellowcatfe.com" = { };
+    certs."bingy.mellowcatfe.com" = { };
   };
 
   services.nginx = {
     enable = true;
-    virtualHosts."bingy.mellowcatfe.com" = {
+    virtualHosts."miffy.mellowcatfe.com" = {
       # Bind only to the tailnet IP so the static root is unreachable over the
       # microvm bridge (10.0.0.0/24) or any other interface — belt-and-suspenders
       # on top of the tailscale0-only firewall rule above.
@@ -201,6 +206,14 @@ in
       locations."/".extraConfig = ''
         autoindex on;
       '';
+    };
+    # Old name: permanent redirect to the same path on miffy.
+    virtualHosts."bingy.mellowcatfe.com" = {
+      listenAddresses = [ "100.66.120.5" ];
+      enableACME = true;
+      acmeRoot = null;
+      forceSSL = true;
+      globalRedirect = "miffy.mellowcatfe.com";
     };
   };
 
@@ -215,6 +228,7 @@ in
     wants = [ "tailscaled.service" ];
     unitConfig.RequiresMountsFor = [ "/var/lib/hermes" "/var/lib/acme" ];
   };
+  systemd.services."acme-miffy.mellowcatfe.com".unitConfig.RequiresMountsFor = [ "/var/lib/acme" ];
   systemd.services."acme-bingy.mellowcatfe.com".unitConfig.RequiresMountsFor = [ "/var/lib/acme" ];
 
   # Create the webroot (hermes:nginx 2750 setgid so generated files inherit the
@@ -227,7 +241,7 @@ in
   # forces mode 0600 (the agent's write_file does) — a 0600 file zeroes the ACL
   # mask and nginx 403s; write via the shell (printf/cat > file) instead. The
   # default ACL below is belt-and-suspenders for group read on inherited entries.
-  systemd.tmpfiles.settings."10-bingy-www" = {
+  systemd.tmpfiles.settings."10-www" = {
     "/var/lib/hermes/www".d = {
       user = "hermes";
       group = "nginx";
