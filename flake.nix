@@ -220,7 +220,7 @@
 
       nixosConfigsWithCjlarose = [
         "bots" "cache" "dns" "immich" "media-hil" "ryzen"
-        "splitpro" "ns1010301"
+        "splitpro" "ns1010301" "xps15"
       ];
 
       mkNixosCheck = pkgs: name:
