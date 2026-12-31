@@ -102,6 +102,17 @@ let
       };
       modules = [ ./ryzen ];
     };
+    "xps15" = nixpkgs-26-11.lib.nixosSystem {
+      system = "x86_64-linux";
+      specialArgs = {
+        inherit sharedOverlays additionalPackages impermanence disko determinate;
+        nixpkgs = nixpkgs-26-11;
+        home-manager = home-manager-26-11;
+        stateVersion = "26.11";
+        system = "x86_64-linux";
+      };
+      modules = [ ./xps15 ];
+    };
     "intranet-dns" = nixpkgs-26-05.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
