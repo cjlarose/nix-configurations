@@ -14,7 +14,6 @@
   microvm,
   hermes-agent,
   picktrace-nix-configurations,
-  cjlarose-llm-wiki,
   cjlarose-home-manager-modules,
   harness-config,
   self,
@@ -157,7 +156,7 @@ let
     "ns1010301" = nixpkgs-26-11.lib.nixosSystem {
       system = "x86_64-linux";
       specialArgs = {
-        inherit sharedOverlays additionalPackages impermanence disko determinate nix-minecraft microvm picktrace-nix-configurations cjlarose-llm-wiki cjlarose-home-manager-modules harness-config self;
+        inherit sharedOverlays additionalPackages impermanence disko determinate nix-minecraft microvm picktrace-nix-configurations cjlarose-home-manager-modules harness-config self;
         nixpkgs = nixpkgs-26-11;
         home-manager = home-manager-26-11;
         stateVersion = "25.11";

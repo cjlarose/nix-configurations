@@ -1,4 +1,4 @@
-{ home-manager, stateVersion, additionalPackages, system, impermanence, disko, determinate, microvm, picktrace-nix-configurations, cjlarose-llm-wiki, harness-config, self, ... }: {
+{ home-manager, stateVersion, additionalPackages, system, impermanence, disko, determinate, microvm, picktrace-nix-configurations, harness-config, self, ... }: {
   imports = [
     microvm.nixosModules.host
     ({ ... }: {
@@ -77,13 +77,6 @@
             # the Playwright MCP with Claude Code. llm-agents.nix leaves this off
             # by default so the chromium closure only lands where it's wanted.
             enablePlaywrightMcp = true;
-            llm-wiki-path = "/home/cjlarose/repos/cjlarose/llm-wiki";
-            # The wiki flake input's skills/ tree; llm-agents reads the
-            # read-only querying-notes SKILL.md out of it and installs it into
-            # ~/.claude/skills (both harnesses). Replaces the old
-            # homeManagerModules.default import, which shipped it as a
-            # claude-only plugin opencode could not see.
-            llm-wiki-skill-src = "${cjlarose-llm-wiki}/skills";
           })
           # hdt, transmission-rpc and media-transcode, the helpers behind the
           # searching-hd-torrents, managing-transmission and transcoding-media
@@ -279,16 +272,14 @@
         home.file.".claude/skills/managing-transmission".source =
           ./skills/managing-transmission;
         programs.opencode.skills.managing-transmission = ./skills/managing-transmission;
-        # ai-memory, on a two-week parallel trial against the llm-wiki. Scoped
-        # to this host and no further: it is the trial host for the
-        # ~/repos + ~/workspaces layout above, and the marker below only makes
-        # sense where that layout exists. The wiki is untouched -- the two run
-        # side by side and the trial is judged on evidence, not on switching.
+        # ai-memory, cjlarose's session memory. It replaced the legacy
+        # Karpathy-style llm-wiki, which is retired (kept at the
+        # legacy-karpathy-wiki tag of cjlarose/llm-wiki). Scoped to this host:
+        # the marker below only makes sense where the ~/repos + ~/workspaces
+        # layout above exists.
         #
-        # Nearly everything stays at the module's defaults, which ARE the trial
-        # configuration: loopback bind, no auth token, no LLM provider, and
-        # upstream's own ~/.local/share/ai-memory data dir rather than a scratch
-        # one, so a trial that goes well needs no migration to adopt.
+        # Nearly everything stays at the module's defaults: loopback bind, no
+        # auth token, and upstream's own ~/.local/share/ai-memory data dir.
         #
         # The one deliberate departure is the port. ai-memory's upstream default
         # bind is 127.0.0.1:49374 -- which is 0xC0DE -- and opencode2 (installed
@@ -332,21 +323,17 @@
             project = "cjlarose";
           };
 
-          # The wiki lives on an orphan branch of the llm-wiki repo rather than
-          # in a standalone repo of its own. Disjoint history, so ai-memory's
-          # per-session commits never mix with the wiki's real history -- the
-          # two share only an object store, one backup target, and one remote.
+          # The wiki is a plain clone of cjlarose/llm-wiki, whose main holds
+          # nothing else now that the legacy wiki is retired; ai-memory commits
+          # to main. It lives in ai-memory's data dir, not ~/repos, because it
+          # is a live store rather than a read-only source checkout. Cloned by
+          # hand once; the check unit refuses to start ai-memory without it.
           #
-          # Safe because ai-memory's git surface is append-only: it opens the
-          # repo, commits to HEAD, and reads history. No set_head, reset,
-          # checkout or remote anywhere in its wiki crate, so it cannot disturb
-          # the main checkout.
-          #
-          # Only wiki/ is redirected; db/ (derived, rebuildable), raw/ and
-          # logs/ stay local.
-          wikiWorktree = {
+          # Only wiki/ is in git; db/ (derived, rebuildable), raw/ and logs/
+          # stay local.
+          wikiClone = {
             enable = true;
-            repoPath = "/home/cjlarose/repos/cjlarose/llm-wiki";
+            url = "git@github.com:cjlarose/llm-wiki.git";
           };
 
           # Nightly push, so the memory survives losing this machine.

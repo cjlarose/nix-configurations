@@ -1,13 +1,9 @@
 # ai-memory (akitaonrails/ai-memory) -- local-first session memory for coding
 # agents, wired declaratively for BOTH harnesses.
 #
-# Runs ALONGSIDE the llm-wiki, not as a replacement for it: they are different
-# products -- coding-agent session memory versus a curated research wiki -- and
-# nothing here changes how the wiki is written or read.
-#
-# It does, however, share the wiki's REPOSITORY. `wikiWorktree` puts ai-memory's
-# storage on an orphan branch of cjlarose/llm-wiki, so the two have disjoint
-# histories but one object store, one remote and one backup. See that option.
+# Its wiki can be given a git remote, and with it a backup, in one of two ways:
+# `wikiClone` (a plain clone of a repo that holds only the wiki) or
+# `wikiWorktree` (an orphan branch of some other repo). See those options.
 #
 # Sessions are scoped to ONE project, pinned by a marker at $HOME. ai-memory
 # resolves a project from the session's cwd, and the MCP tools resolve an
@@ -301,6 +297,70 @@ let
   # fail with a type error rather than the readable assertion message.
   wikiWorktreeWanted = cfg.wikiWorktree.enable && cfg.wikiWorktree.repoPath != null;
 
+  # Same reasoning: the check script interpolates the url.
+  wikiCloneWanted = cfg.wikiClone.enable && cfg.wikiClone.url != null;
+
+  # Whichever git backing is in use: the unit that must put a repo at
+  # <dataDir>/wiki before the daemon first opens it, and the branch the push
+  # timer pushes. The assertions below allow at most one backing.
+  wikiSetupUnit =
+    if wikiCloneWanted then "ai-memory-wiki-clone.service"
+    else if wikiWorktreeWanted then "ai-memory-wiki-worktree.service"
+    else null;
+  wikiBranch = if wikiCloneWanted then cfg.wikiClone.branch else cfg.wikiWorktree.branch;
+
+  # Checks that <dataDir>/wiki is a clone of the configured remote with the
+  # configured branch checked out, and refuses otherwise.
+  #
+  # It never clones. A first clone of a private repo needs credentials that a
+  # unit starting at login does not reliably have, and it happens once per
+  # machine, so it is left to a human. What this unit has to guarantee is the
+  # ordering: the daemon must never start against a missing wiki, because
+  # ai-memory would then git-init a standalone repo there and capture into it.
+  wikiCloneCheck = pkgs.writeShellApplication {
+    name = "ai-memory-wiki-clone-check";
+    runtimeInputs = [ pkgs.git ];
+    text = ''
+      wiki=${lib.escapeShellArg wikiDir}
+      url=${lib.escapeShellArg (toString cfg.wikiClone.url)}
+      branch=${lib.escapeShellArg cfg.wikiClone.branch}
+
+      if [ ! -e "$wiki" ]; then
+        echo "$wiki does not exist. Clone the wiki there first:" >&2
+        echo "  git clone --branch $branch $url $wiki" >&2
+        exit 1
+      fi
+
+      # `.git` is a directory in a plain clone and a `gitdir:` pointer file in
+      # a linked worktree, which is what an earlier wikiWorktree setup leaves.
+      if [ ! -d "$wiki/.git" ]; then
+        echo "$wiki is not a plain git clone (no .git directory)." >&2
+        echo "If it is a linked worktree, remove it with \`git worktree remove\`" >&2
+        echo "from its host repo once its work is pushed, then clone:" >&2
+        echo "  git clone --branch $branch $url $wiki" >&2
+        exit 1
+      fi
+
+      # Also catches the standalone repo ai-memory makes when it wins the
+      # race: that one has no origin at all.
+      actual=$(git -C "$wiki" remote get-url origin 2>/dev/null || true)
+      if [ "$actual" != "$url" ]; then
+        echo "$wiki has origin '$actual', not $url. Refusing to start." >&2
+        exit 1
+      fi
+
+      # ai-memory commits to whatever HEAD is, so the wrong branch checked out
+      # would quietly take every capture.
+      head=$(git -C "$wiki" symbolic-ref --quiet --short HEAD || true)
+      if [ "$head" != "$branch" ]; then
+        echo "$wiki has '$head' checked out, not $branch. Refusing to start." >&2
+        exit 1
+      fi
+
+      echo "wiki is a clone of $url on $branch"
+    '';
+  };
+
   # Attaches <dataDir>/wiki as a linked worktree of an orphan branch, once.
   #
   # Every branch below is either idempotent or a loud refusal. The one thing it
@@ -404,7 +464,7 @@ let
     text = ''
       wiki=${lib.escapeShellArg wikiDir}
       remote=${lib.escapeShellArg cfg.autoPush.remote}
-      branch=${lib.escapeShellArg cfg.wikiWorktree.branch}
+      branch=${lib.escapeShellArg wikiBranch}
 
       # No agent exists at 03:00 -- no ssh-agent socket, no unlocked desktop
       # keyring. IdentitiesOnly stops ssh offering other keys first and
@@ -413,8 +473,9 @@ let
       export GIT_SSH_COMMAND=${lib.escapeShellArg
         "ssh -i ${toString cfg.autoPush.sshKey} -o IdentitiesOnly=yes -o BatchMode=yes"}
 
-      # `.git/info/exclude` lives in the COMMON git dir, so the host repo's
-      # ignore rules apply inside this worktree -- verified, and invisible:
+      # The repo's `info/exclude` (in the COMMON git dir, so a worktree host's
+      # applies too) and the global excludes file apply inside the wiki --
+      # verified, and invisible:
       # an ignored page does not appear in `git status` at all, and ai-memory
       # commits with add_all, which treats "everything ignored" as "nothing to
       # commit". A page could therefore be dropped from history silently. Warn
@@ -422,7 +483,7 @@ let
       # is incomplete and says so.
       if ignored=$(git -C "$wiki" status --porcelain --ignored=matching | grep '^!!' || true); [ -n "$ignored" ]; then
         echo "WARNING: paths inside the wiki are git-ignored and will NOT be backed up." >&2
-        echo "Check the host repo's .git/info/exclude and global core.excludesFile:" >&2
+        echo "Check the repo's info/exclude and global core.excludesFile:" >&2
         echo "$ignored" >&2
       fi
 
@@ -438,7 +499,7 @@ let
           commit -q -m "backup: wiki state uncommitted at backup time"
       fi
 
-      # No --force, ever. The orphan branch only gains commits, so a push that
+      # No --force, ever. The wiki branch only gains commits, so a push that
       # is rejected as non-fast-forward means something unexpected rewrote it,
       # and failing loudly is the correct outcome.
       git -C "$wiki" push "$remote" "refs/heads/$branch:refs/heads/$branch"
@@ -459,9 +520,8 @@ in
       learned. See that option for the difference, and for why the credential
       is read from a file rather than set here.
 
-      Runs alongside the llm-wiki rather than replacing it: nothing here
-      changes how the wiki is written or read. It does share the wiki's
-      repository when wikiWorktree is enabled -- see that option
+      Its wiki is a standalone local repo unless wikiClone or wikiWorktree
+      gives it a remote -- see those options
     '';
 
     package = lib.mkOption {
@@ -671,6 +731,43 @@ in
       '';
     };
 
+    wikiClone = {
+      enable = lib.mkEnableOption ''
+        backing <dataDir>/wiki with a plain git clone of a repository that
+        holds nothing but the wiki, instead of the standalone repo ai-memory
+        would otherwise `git init` there.
+
+        ai-memory commits straight to the checked-out branch, and autoPush
+        pushes it. This is the simpler of the two backings; use wikiWorktree
+        instead when the wiki has to share a repository with other history.
+
+        The clone is made by hand, once per machine
+        (`git clone --branch <branch> <url> <dataDir>/wiki`). A oneshot unit
+        the daemon `Requires` and runs `After` checks it before every start --
+        right origin, right branch checked out -- and refuses otherwise, so the
+        daemon never starts against a missing wiki and git-inits its own
+      '';
+
+      url = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "git@github.com:you/ai-memory-wiki.git";
+        description = ''
+          The remote the wiki is cloned from, exactly as `origin` is set in the
+          clone. Required when wikiClone.enable is set.
+        '';
+      };
+
+      branch = lib.mkOption {
+        type = lib.types.str;
+        default = "main";
+        description = ''
+          The branch that must be checked out in the clone. ai-memory commits to
+          HEAD, so this is where captures land, and what autoPush pushes.
+        '';
+      };
+    };
+
     wikiWorktree = {
       enable = lib.mkEnableOption ''
         backing <dataDir>/wiki with a linked git worktree of an ORPHAN branch in
@@ -739,8 +836,8 @@ in
         oversight. So this is the piece that makes the wiki durable off-host,
         and it is plain git rather than anything ai-memory provides.
 
-        Requires wikiWorktree, since a standalone `git init`ed wiki has no
-        remote to push to.
+        Requires wikiClone or wikiWorktree, since a standalone `git init`ed
+        wiki has no remote to push to.
 
         Read the sshKey description before enabling: this publishes captured
         session content to whatever the remote is
@@ -942,12 +1039,12 @@ in
           Documentation = "https://github.com/akitaonrails/ai-memory";
           # Ordering, not decoration. ai-memory git-inits a STANDALONE repo at
           # <dataDir>/wiki the first time it opens a data dir with no repo
-          # there. If the daemon wins that race the worktree can no longer be
-          # created without a hand migration -- so when the worktree is wanted,
-          # its unit is a hard requirement: Requires => it must succeed,
-          # After => it must finish first.
-          Requires = lib.optional wikiWorktreeWanted "ai-memory-wiki-worktree.service";
-          After = lib.optional wikiWorktreeWanted "ai-memory-wiki-worktree.service";
+          # there. If the daemon wins that race the git backing can no longer
+          # be set up without a hand migration -- so when one is wanted, its
+          # unit is a hard requirement: Requires => it must succeed, After =>
+          # it must finish first.
+          Requires = lib.optional (wikiSetupUnit != null) wikiSetupUnit;
+          After = lib.optional (wikiSetupUnit != null) wikiSetupUnit;
         };
         Service = {
           Type = "simple";
@@ -997,6 +1094,24 @@ in
       };
     })
 
+    # --- wiki as a plain clone -----------------------------------------------
+    (lib.mkIf (enabled && wikiCloneWanted) {
+      systemd.user.services.ai-memory-wiki-clone = {
+        Unit = {
+          Description = "Check ai-memory's wiki is the expected git clone";
+          # RemainAfterExit + this ordering means it runs once per boot before
+          # the daemon.
+          Before = [ "ai-memory.service" ];
+        };
+        Service = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${wikiCloneCheck}/bin/ai-memory-wiki-clone-check";
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+    })
+
     # --- wiki as a linked worktree of an orphan branch -----------------------
     (lib.mkIf (enabled && wikiWorktreeWanted) {
       systemd.user.services.ai-memory-wiki-worktree = {
@@ -1016,14 +1131,14 @@ in
     })
 
     # --- nightly push --------------------------------------------------------
-    (lib.mkIf (enabled && wikiWorktreeWanted
+    (lib.mkIf (enabled && wikiSetupUnit != null
       && cfg.autoPush.enable && cfg.autoPush.sshKey != null) {
       systemd.user.services.ai-memory-push = {
         Unit = {
           Description = "Push ai-memory's wiki branch to its remote";
-          # Nothing to push before the worktree exists.
-          Requires = [ "ai-memory-wiki-worktree.service" ];
-          After = [ "ai-memory-wiki-worktree.service" "network-online.target" ];
+          # Nothing to push before the wiki repo is in place.
+          Requires = [ wikiSetupUnit ];
+          After = [ wikiSetupUnit "network-online.target" ];
         };
         Service = {
           Type = "oneshot";
@@ -1141,6 +1256,16 @@ in
           message = "cjlarose.llmAgents.aiMemory.wikiWorktree.enable is true but wikiWorktree.repoPath is unset.";
         }
         {
+          assertion = !cfg.wikiClone.enable || cfg.wikiClone.url != null;
+          message = "cjlarose.llmAgents.aiMemory.wikiClone.enable is true but wikiClone.url is unset.";
+        }
+        {
+          # Both would claim <dataDir>/wiki, with contradictory ideas of what
+          # belongs there.
+          assertion = !(cfg.wikiClone.enable && cfg.wikiWorktree.enable);
+          message = "cjlarose.llmAgents.aiMemory: wikiClone and wikiWorktree are both enabled; pick one.";
+        }
+        {
           assertion = !cfg.autoPush.enable || cfg.autoPush.sshKey != null;
           message = ''
             cjlarose.llmAgents.aiMemory.autoPush.enable is true but
@@ -1150,13 +1275,13 @@ in
           '';
         }
         {
-          # Push-without-worktree is not a degraded mode, it is a no-op: a
+          # Push-without-remote is not a degraded mode, it is a no-op: a
           # standalone `git init`ed wiki has no remote, so the unit would fail
           # every night against a repo that can never accept it.
-          assertion = !cfg.autoPush.enable || cfg.wikiWorktree.enable;
+          assertion = !cfg.autoPush.enable || cfg.wikiClone.enable || cfg.wikiWorktree.enable;
           message = ''
-            cjlarose.llmAgents.aiMemory.autoPush.enable is true but
-            wikiWorktree.enable is false. Without the worktree, ai-memory's
+            cjlarose.llmAgents.aiMemory.autoPush.enable is true but neither
+            wikiClone nor wikiWorktree is enabled. Without one, ai-memory's
             wiki is a standalone repository with no remote and there is nothing
             to push to.
           '';
