@@ -298,16 +298,19 @@
           # derived from serverUrl.
           serverUrl = "http://127.0.0.1:49380";
           bind = "127.0.0.1:49380";
+          # Decides whether the Interrupt hook event is wired; see the option.
+          claudeCodeVersion = additionalPackages.${system}.claude-code.version;
           # One marker at $HOME, pinning every session to a single project.
           #
           # This deliberately drops the per-task-project idea the trial started
           # with (each ~/workspaces/<task>/ its own project, plus default_global
           # recall to read across them). Two things decided it. The read half of
           # that design is delivered only by the MCP tools, and the write half
-          # collides with them: the server keeps ONE process-wide "active
-          # project" pointer in the default auto_scope mode, so concurrent
-          # agents in different task dirs can have an unscoped write land in
-          # each other's project (upstream's own docs/auto-scope.md). Pinning
+          # collides with them: for a tokenless MCP client that forwards no
+          # session id, the server keeps ONE process-wide "active project"
+          # pointer, so concurrent agents in different task dirs can have an
+          # unscoped write land in each other's project (upstream's own
+          # docs/auto-scope.md). Pinning
           # one project removes that by construction -- there is no other
           # project to resolve to -- and gets the same cross-task read reach
           # that default_global was for, without the pointer machinery.

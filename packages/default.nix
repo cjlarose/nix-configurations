@@ -85,13 +85,13 @@ let
     };
 in
 {
-  # Local-first session memory for coding agents (akitaonrails/ai-memory), on a
-  # two-week parallel trial. Built from nixpkgs-26-05, whose rustc is 1.95.0 --
+  # Local-first session memory for coding agents (akitaonrails/ai-memory).
+  # Built from nixpkgs-26-05, whose rustc is 1.95.0 --
   # exactly what upstream's rust-toolchain.toml pins. Not in nixpkgs.
   ai-memory = import ./ai-memory {
     pkgs = nixpkgs-26-05.legacyPackages.${system};
     src = ai-memory;
-    version = "1.30.0";
+    version = "3.8.5";
   };
   claude-code = claude-code-bun;
   claude-code-node = claude-code-node-pkg;

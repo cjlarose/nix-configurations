@@ -7,9 +7,10 @@
 #
 # Sessions are scoped to ONE project, pinned by a marker at $HOME. ai-memory
 # resolves a project from the session's cwd, and the MCP tools resolve an
-# omitted scope through a single process-wide "active project" pointer that
-# concurrent sessions share; one project means there is nothing for them to
-# disagree about. See the `marker.project` option for what that costs.
+# omitted scope through an "active project" pointer. With no auth and no
+# session-aware bridge, as here, concurrent sessions share one such pointer;
+# one project means there is nothing for them to disagree about. See the
+# `marker.project` option for what that costs.
 #
 # Split into its own file rather than folded into default.nix, like
 # git-conventions.nix and github-conventions.nix: it owns a systemd user
@@ -70,13 +71,13 @@ let
   # the store is what stops it reaching for /usr/local during the render.
   hooksDir = "${cfg.package}/share/ai-memory/hooks";
 
-  # The nine Claude Code lifecycle events ai-memory captures, mapped to the
+  # The Claude Code lifecycle events ai-memory captures, mapped to the
   # kebab-case name each is passed to `hook --event` as -- upstream's own
-  # CLAUDE_CODE_EVENTS table (render_shared.rs), in its order. Transcribed
-  # rather than derived from a naming rule: this table is one side of the diff
-  # guard below, and a rule that happened to reproduce a renamed event would
-  # defeat the check it exists for. If upstream adds a tenth event, the build
-  # fails here rather than the fleet silently capturing less.
+  # CLAUDE_CODE_EVENTS table (render_shared.rs). Transcribed rather than
+  # derived from a naming rule: this table is one side of the diff guard below,
+  # and a rule that happened to reproduce a renamed event would defeat the
+  # check it exists for. If upstream adds an event, the build fails here rather
+  # than the fleet silently capturing less.
   claudeEvents = {
     SessionStart = "session-start";
     UserPromptSubmit = "user-prompt-submit";
@@ -90,7 +91,26 @@ let
     # parent.
     SubagentStart = "subagent-start";
     SubagentStop = "subagent-stop";
+    # The failure twins reuse their success handlers; the server reads the
+    # error from the payload. Without StopFailure, a turn ended by an API error
+    # has no end in the record.
+    PostToolUseFailure = "post-tool-use";
+    StopFailure = "stop";
+  } // lib.optionalAttrs claudeInterrupt {
+    # Fires instead of Stop when a turn is interrupted.
+    Interrupt = "stop";
   };
+
+  # Claude Code added the Interrupt hook event in 2.1.335, and an older release
+  # shows a warning dialog about the unknown event at every launch.
+  # install-hooks therefore asks `claude --version` and leaves the event out
+  # for an older one, keeping it when the version is unknown. This mirrors that
+  # rule from the version the host declares, and the render below runs the real
+  # `claude` on PATH, so a declared version that disagrees with the package
+  # fails the diff guard rather than installing the wrong event list.
+  claudeInterrupt =
+    cfg.claudeCodeVersion == null
+    || lib.versionAtLeast cfg.claudeCodeVersion "2.1.335";
 
   # The hook command install-hooks renders for a native POSIX install: the
   # binary itself, not a shell script and not an env-var preamble. Claude Code
@@ -106,6 +126,13 @@ let
   # No --auth-token: the server is loopback-bound and tokenless here
   # (see the service below). Adding auth means adding it on both sides at once,
   # and the diff guard catches a payload that has it on only one.
+  #
+  # The binary is named by its store path. Upstream renders a bare `ai-memory`
+  # for a binary in the Nix store, because a path baked into a settings file it
+  # owns goes stale once the store path is collected. Here home-manager
+  # regenerates settings.json with every generation, so the path is always the
+  # live one, and no hook depends on what PATH holds when it runs. The render
+  # below maps upstream's bare name back before comparing.
   hookCommand = event:
     "${cfg.package}/bin/ai-memory"
     + " --data-dir ${cfg.dataDir}"
@@ -117,14 +144,22 @@ let
   # matcher means "every event of this kind", which is right for capture hooks:
   # every prompt, every tool call, every session boundary.
   claudeHooks = lib.mapAttrs
-    (_name: event: [{
+    (name: event: [{
       matcher = "";
       hooks = [{
         type = "command";
         command = hookCommand event;
+        timeout = claudeHookTimeout name;
       }];
     }])
     claudeEvents;
+
+  # Seconds Claude Code waits on each hook: upstream's claude_hook_timeout_secs
+  # (render_shared.rs). The events that fetch or write a briefing get longer.
+  claudeHookTimeout = name:
+    if builtins.elem name [ "SessionStart" "UserPromptSubmit" "PreCompact" ] then 30
+    else if name == "SessionEnd" then 15
+    else 10;
 
   # home.file target for the marker. Kept out of the config block because the
   # empty-relativeDir case ($HOME itself) must not produce "/.ai-memory.toml",
@@ -171,13 +206,28 @@ let
   #
   # Lazy, like the herdr derivations in default.nix: only forced from a config
   # block that has already checked package != null.
+  #
+  # The render runs against a scratch data dir, because install-hooks stages
+  # its fallback scripts into <data-dir>/hooks and the real one is not
+  # writable here. Its path is mapped back to cfg.dataDir before the
+  # comparison.
+  #
+  # The harnesses' own binaries are on PATH because upstream asks them what
+  # they are: `claude --version` decides whether Interrupt is wired, and
+  # `opencode --version` picks the plugin dialect, with no flag that selects
+  # OpenCode 1.x instead.
   renderedHooks = pkgs.runCommand "ai-memory-hooks"
     {
-      nativeBuildInputs = [ pkgs.jq ];
+      nativeBuildInputs = [ pkgs.jq ]
+        ++ lib.optional config.programs.claude-code.enable
+          config.programs.claude-code.package
+        ++ lib.optional config.programs.opencode.enable
+          config.programs.opencode.package;
       meta.description = "ai-memory lifecycle hook payloads, rendered from the pinned binary";
     }
     ''
       export HOME=$PWD/home
+      scratchData=$PWD/data
       mkdir -p $HOME work $out
 
       # --- Claude Code -----------------------------------------------------
@@ -185,13 +235,23 @@ let
       # the Nix-authored claudeHooks above, because reaching into a derivation
       # output for it would be import-from-derivation on every eval.
       echo '{}' > work/claude-settings.json
-      ${cfg.package}/bin/ai-memory --data-dir ${cfg.dataDir} install-hooks \
+      ${cfg.package}/bin/ai-memory --data-dir "$scratchData" install-hooks \
         --agent claude-code \
         --apply \
         --hooks-dir ${hooksDir} \
         --server-url ${cfg.serverUrl} \
         --config-file work/claude-settings.json \
         >/dev/null
+
+      # Map the render back to the paths this module installs: the real data
+      # dir for the scratch one, and the store path for upstream's bare binary
+      # name (see hookCommand). Both are anchored to the exact prefix, so any
+      # other change to the command still reaches the diff.
+      jq --arg bare "ai-memory --data-dir $scratchData " \
+         --arg real "${cfg.package}/bin/ai-memory --data-dir ${cfg.dataDir} " \
+        '.hooks[][].hooks[].command |= (if startswith($bare) then $real + ltrimstr($bare) else . end)' \
+        work/claude-settings.json > work/claude-settings-mapped.json
+      mv work/claude-settings-mapped.json work/claude-settings.json
 
       # Sorted keys on both sides: the renderer preserves insertion order
       # (serde_json is built with preserve_order) while builtins.toJSON sorts,
@@ -230,7 +290,7 @@ let
       # nothing for it to drift from. It is a self-contained plugin -- its only
       # import is `type { Plugin }`, erased at load -- so no node_modules and no
       # runtime fetch.
-      ${cfg.package}/bin/ai-memory --data-dir ${cfg.dataDir} install-hooks \
+      ${cfg.package}/bin/ai-memory --data-dir "$scratchData" install-hooks \
         --agent opencode \
         --apply \
         --server-url ${cfg.serverUrl} \
@@ -257,7 +317,7 @@ let
         client="$1"; scratch="$2"; expected="$3"; filter="$4"
 
         echo '{}' > "$scratch"
-        ${cfg.package}/bin/ai-memory --data-dir ${cfg.dataDir} install-mcp \
+        ${cfg.package}/bin/ai-memory --data-dir "$scratchData" install-mcp \
           --client "$client" \
           --apply \
           --server-url ${cfg.serverUrl} \
@@ -593,6 +653,22 @@ in
       '';
     };
 
+    claudeCodeVersion = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "2.1.289";
+      description = ''
+        The Claude Code version this host installs, which decides whether the
+        Interrupt hook event is wired: Claude Code older than 2.1.335 does not
+        know it and warns about it at every launch. Null wires it, as upstream
+        does when it cannot learn the version.
+
+        Declared rather than read from programs.claude-code.package because a
+        wrapped package carries no version. The render runs the real `claude`,
+        so a value that disagrees with the package fails the build.
+      '';
+    };
+
     enableWeb = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -679,8 +755,10 @@ in
 
           The pin is what makes the MCP surface safe to enable here. The server
           keeps a "currently active project" pointer that MCP tools consult when
-          a call omits workspace/project, and in the default `single` auto_scope
-          mode that pointer is ONE process-wide slot. Upstream documents the
+          a call omits workspace/project. Its default `per_actor` auto_scope
+          mode keys that pointer by caller identity and session id, but an
+          anonymous caller with no session id -- this module's tokenless HTTP
+          MCP entry -- falls back to ONE process-wide slot. Upstream documents the
           consequence plainly: it "collapses parallel sessions ... a hook firing
           from ~/repo-A overwrites the slot that a concurrent memory_query (with
           no explicit project) in ~/repo-B was about to read" (docs/auto-scope.md).
@@ -688,8 +766,7 @@ in
           case here -- would therefore let one agent's unscoped write land in
           another's project. With one project there is no other project to
           resolve to, so the whole class is gone by construction, and neither
-          `[auto_scope] mode = "per_session"` nor an `install-mcp --session-aware`
-          stdio bridge is needed.
+          auth nor an `install-mcp --session-aware` stdio bridge is needed.
 
           What the pin does NOT cost: automatic session-resume. SessionEnd
           handoffs are selected by cwd PATH BOUNDARY, not by project
@@ -723,9 +800,9 @@ in
         the MCP tools, so on a hooks-only install that marker key does nothing.
 
         A plain HTTP entry, not the `install-mcp --session-aware` stdio bridge.
-        The bridge exists to forward a lifecycle session id so
-        `[auto_scope] mode = "per_session"` can key the active-project pointer
-        per session; that is only needed when concurrent sessions can resolve to
+        The bridge exists to forward a lifecycle session id so the server can
+        key the active-project pointer per session; that is only needed when
+        concurrent sessions can resolve to
         DIFFERENT projects. With marker.project pinned it is redundant -- see
         that option.
       '';
@@ -1003,9 +1080,9 @@ in
         On by default because that combination is safe in a single session and
         silently wrong with concurrent agents -- the failure is a page filed
         under the wrong task, which looks like nothing at all until you go
-        looking for it. Set false to take the risk knowingly (e.g. after moving
-        the server to `[auto_scope] mode = "per_session"` and installing the
-        session-aware stdio bridge, which this module does not wire).
+        looking for it. Set false to take the risk knowingly (e.g. after
+        installing the session-aware stdio bridge, which this module does not
+        wire).
       '';
     };
 
@@ -1014,8 +1091,8 @@ in
   config = lib.mkMerge [
     (lib.mkIf enabled {
       # The CLI on PATH: `ai-memory curator`, `ai-memory show`, and the status
-      # and backup subcommands are all things a human runs at the keyboard
-      # during the trial, not just things the hooks call.
+      # and backup subcommands are all things a human runs at the keyboard,
+      # not just things the hooks call.
       home.packages = [ cfg.package ];
 
       # The daemon. One process owns the data dir -- the Wiki holds a
@@ -1296,9 +1373,9 @@ in
             && config.cjlarose.llmAgents.aiMemory.requireScopedMcp);
           message = ''
             cjlarose.llmAgents.aiMemory enables MCP with per-task projects
-            (marker.project = null). The server's active-project pointer is one
-            process-wide slot in the default `single` auto_scope mode, so with
-            concurrent agents in different task dirs an unscoped memory_query or
+            (marker.project = null). For an anonymous MCP caller with no session
+            id the server's active-project pointer is one process-wide slot, so
+            with concurrent agents in different task dirs an unscoped memory_query or
             memory_write_page can resolve to another session's project --
             upstream documents this in docs/auto-scope.md.
 
