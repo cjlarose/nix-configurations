@@ -275,7 +275,7 @@ let
         exit 1
       fi
 
-      # Keep the renderer's verbatim output. It is installed as
+      # Keep the render, with the paths mapped as above. It is installed as
       # ~/.claude/hooks/ai-memory-rendered-payload.json, which is BOTH what
       # forces this derivation to be realised on a claude-only host (a plain
       # Nix value would put nothing in the closure) and the thing to read when
@@ -285,6 +285,9 @@ let
       cp work/claude-settings.json "$out/claude-settings.json"
 
       # --- OpenCode ---------------------------------------------------------
+      # Only when opencode is enabled: install-hooks and install-mcp both run
+      # `opencode --version` to pick the plugin dialect, and fail without it.
+      ${lib.optionalString config.programs.opencode.enable ''
       # No hand-written half and no diff: this one is a whole generated
       # TypeScript file, installed verbatim as a store symlink, so there is
       # nothing for it to drift from. It is a self-contained plugin -- its only
@@ -308,6 +311,7 @@ let
         echo "the opencode plugin does not point at ${cfg.serverUrl}" >&2
         exit 1
       }
+      ''}
 
       # --- MCP entries, both harnesses -------------------------------------
       # Same treatment as the claude hook payload: rendered here only to be
@@ -345,7 +349,9 @@ let
       }
 
       checkMcp claude-code work/claude-mcp.json   ${claudeMcpExpected}   '{mcpServers}'
-      checkMcp opencode    work/opencode-mcp.json ${opencodeMcpExpected} '{mcp}'
+      ${lib.optionalString config.programs.opencode.enable ''
+        checkMcp opencode    work/opencode-mcp.json ${opencodeMcpExpected} '{mcp}'
+      ''}
     '';
 
   tomlFormat = pkgs.formats.toml { };
@@ -547,11 +553,6 @@ let
         echo "$ignored" >&2
       fi
 
-      if [ -n "$(git -C "$wiki" status --porcelain)" ]; then
-        git -C "$wiki" add -A
-        # A distinct author from ai-memory's own `ai-memory <ai-memory@local>`:
-        # this commit is the backup timer's, not the daemon's, and labelling it
-        # otherwise would misattribute it in the history.
       # ai-memory keeps its raw hook logs out of git: it untracks any file
       # named log.md or log-YYYY-MM.md whose first line after frontmatter is a
       # hook entry (`## [timestamp] ...`), and leaves it on disk. Both halves
@@ -570,9 +571,8 @@ let
         ' "$1" 2>/dev/null
       }
 
-        git -C "$wiki" \
-          -c user.name="ai-memory-backup" \
-          -c user.email="ai-memory-backup@local" \
+      if [ -n "$(git -C "$wiki" status --porcelain)" ]; then
+        git -C "$wiki" add -A
         git -C "$wiki" diff --cached --name-only -z --diff-filter=AM |
           while IFS= read -r -d "" path; do
             case "''${path##*/}" in
@@ -587,6 +587,12 @@ let
 
       if ! git -C "$wiki" diff --cached --quiet; then
         echo "committing wiki state ai-memory had not yet committed"
+        # A distinct author from ai-memory's own `ai-memory <ai-memory@local>`:
+        # this commit is the backup timer's, not the daemon's, and labelling it
+        # otherwise would misattribute it in the history.
+        git -C "$wiki" \
+          -c user.name="ai-memory-backup" \
+          -c user.email="ai-memory-backup@local" \
           commit -q -m "backup: wiki state uncommitted at backup time"
       fi
 
@@ -602,7 +608,7 @@ in
   options.cjlarose.llmAgents.aiMemory = {
     enable = lib.mkEnableOption ''
       ai-memory: a local-first, git-backed session-memory server for coding
-      agents, with lifecycle hooks for Claude Code and opencode, a ~13-tool MCP
+      agents, with lifecycle hooks for Claude Code and opencode, an MCP tool
       surface, and a read-only web browser over the wiki it builds.
 
       Runs as a loopback-only systemd user service. Capture, FTS5, the entity
@@ -1328,8 +1334,9 @@ in
       # source is what pulls it into the closure and forces the build.
       #
       # It is worth installing on its own account too: it is the renderer's
-      # verbatim output, so it is the thing to read when asking what ai-memory
-      # believes it registered, without re-running anything.
+      # output (with the scratch data dir and bare binary name mapped back), so
+      # it is the thing to read when asking what ai-memory believes it
+      # registered, without re-running anything.
       home.file.".claude/hooks/ai-memory-rendered-payload.json".source =
         "${renderedHooks}/claude-settings.json";
     })
