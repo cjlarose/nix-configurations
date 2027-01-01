@@ -323,21 +323,17 @@
             project = "cjlarose";
           };
 
-          # The wiki lives on an orphan branch of the llm-wiki repo rather than
-          # in a standalone repo of its own. Disjoint history, so ai-memory's
-          # per-session commits never mix with the wiki's real history -- the
-          # two share only an object store, one backup target, and one remote.
+          # The wiki is a plain clone of cjlarose/llm-wiki, whose main holds
+          # nothing else now that the legacy wiki is retired; ai-memory commits
+          # to main. It lives in ai-memory's data dir, not ~/repos, because it
+          # is a live store rather than a read-only source checkout. Cloned by
+          # hand once; the check unit refuses to start ai-memory without it.
           #
-          # Safe because ai-memory's git surface is append-only: it opens the
-          # repo, commits to HEAD, and reads history. No set_head, reset,
-          # checkout or remote anywhere in its wiki crate, so it cannot disturb
-          # the main checkout.
-          #
-          # Only wiki/ is redirected; db/ (derived, rebuildable), raw/ and
-          # logs/ stay local.
-          wikiWorktree = {
+          # Only wiki/ is in git; db/ (derived, rebuildable), raw/ and logs/
+          # stay local.
+          wikiClone = {
             enable = true;
-            repoPath = "/home/cjlarose/repos/cjlarose/llm-wiki";
+            url = "git@github.com:cjlarose/llm-wiki.git";
           };
 
           # Nightly push, so the memory survives losing this machine.
