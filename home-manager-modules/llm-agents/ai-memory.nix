@@ -732,6 +732,28 @@ in
       '';
     };
 
+    enableProfile = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        AI_MEMORY_PROFILE__ENABLED -- ai-memory's cross-project profile.
+
+        Upstream turns it on by default for a single-operator server: a
+        background job harvests preference-shaped sentences from past prompts
+        into profile/ pages, and every SessionStart injects them as "your usual
+        choices" for the agent to apply as defaults.
+
+        Off by default here. Preferences already live in CLAUDE.md and skills,
+        which are curated by hand; a second, automatic source that steers
+        every session is not wanted. Its first run promoted single passing
+        remarks ("switch to using opencode instead of claude code") into
+        standing defaults.
+
+        Turning it off stops the harvest and the injection but deletes
+        nothing: remove existing entries with `ai-memory profile forget`.
+      '';
+    };
+
     workspace = lib.mkOption {
       type = lib.types.str;
       default = "default";
@@ -1195,7 +1217,10 @@ in
             # Only meaningful with a provider; setting it alone would be a flag
             # the daemon reads and can never act on.
             ++ lib.optional (cfg.llm.provider != null && cfg.llm.consolidateOnSessionEnd)
-              "AI_MEMORY_CONSOLIDATE_ON_SESSION_END=true";
+              "AI_MEMORY_CONSOLIDATE_ON_SESSION_END=true"
+            # Explicit either way: upstream's default is `auto`, which means on
+            # for a single operator.
+            ++ [ "AI_MEMORY_PROFILE__ENABLED=${lib.boolToString cfg.enableProfile}" ];
           # No leading `-`: fail loudly rather than run credential-less. See
           # the environmentFile option.
           EnvironmentFile = lib.optional (cfg.llm.environmentFile != null)
