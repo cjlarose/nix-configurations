@@ -12,6 +12,8 @@ maintained description of the site's HTML.
 Credentials come from ~/.config/hd-torrents/credentials, an env-style file
 with HDT_USERNAME= and HDT_PASSWORD=. The session cookie is cached in
 ~/.cache/hd-torrents/cookies.txt and refreshed when the site logs it out.
+HDT_CREDENTIALS and HDT_CACHE move them, for a service account with no
+home directory (media-ops).
 """
 
 import argparse
@@ -26,8 +28,9 @@ import urllib.request
 from bs4 import BeautifulSoup
 
 BASE = "https://hd-torrents.org/"
-CREDENTIALS = os.path.expanduser("~/.config/hd-torrents/credentials")
-CACHE = os.path.expanduser("~/.cache/hd-torrents")
+CREDENTIALS = os.environ.get(
+    "HDT_CREDENTIALS", os.path.expanduser("~/.config/hd-torrents/credentials"))
+CACHE = os.environ.get("HDT_CACHE", os.path.expanduser("~/.cache/hd-torrents"))
 COOKIES = os.path.join(CACHE, "cookies.txt")
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 

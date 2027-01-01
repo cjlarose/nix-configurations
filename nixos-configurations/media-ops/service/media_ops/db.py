@@ -142,6 +142,41 @@ SCHEMA = [
     );
     CREATE INDEX events_request ON events (request_id);
     """,
+    # Version 2: the resolver (resolver.py).
+    """
+    -- The season request an episode request was split from, when the
+    -- resolver files one for an episode that aired after its season was
+    -- requested.
+    ALTER TABLE requests ADD COLUMN parent_id INTEGER REFERENCES requests (id);
+    -- JSON list of what the requester should know about what was picked:
+    -- no English subtitles listed, few seeders, an encode over a remux.
+    ALTER TABLE requests ADD COLUMN caveats TEXT NOT NULL DEFAULT '[]';
+    -- JSON: the releases picked, kept while the request is held.
+    ALTER TABLE requests ADD COLUMN plan TEXT;
+    -- When the resolver next looks at a queued request (it found nothing
+    -- yet for an episode that only just aired, or hit an error).
+    ALTER TABLE requests ADD COLUMN next_attempt_at REAL;
+    CREATE INDEX requests_parent ON requests (parent_id);
+
+    -- A season still airing when it was requested: the resolver watches
+    -- for its new episodes until the season is complete.
+    CREATE TABLE season_watches (
+        request_id INTEGER PRIMARY KEY REFERENCES requests (id),
+        tvmaze_id INTEGER NOT NULL,
+        next_check_at REAL NOT NULL,
+        done_at REAL
+    );
+
+    -- Each episode a watch has dealt with: covered by the season request's
+    -- own torrents (child_id null), or by an episode request it filed or
+    -- found.
+    CREATE TABLE watch_episodes (
+        request_id INTEGER NOT NULL REFERENCES season_watches (request_id),
+        episode INTEGER NOT NULL,
+        child_id INTEGER REFERENCES requests (id),
+        PRIMARY KEY (request_id, episode)
+    );
+    """,
 ]
 
 
@@ -221,14 +256,15 @@ def log_event(conn, request_id, kind, actor, **detail):
 
 
 def create_request(conn, *, kind, title, year, imdb_id, season, episode,
-                   client, requester, origin):
+                   client, requester, origin, parent_id=None):
     now = time.time()
     cur = conn.execute(
         "INSERT INTO requests (kind, title, year, imdb_id, season, episode,"
-        " client, requester, origin, state, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+        " client, requester, origin, state, parent_id, created_at,"
+        " updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
         (kind, title, year, imdb_id, season, episode, client, requester,
-         json.dumps(origin), now, now))
+         json.dumps(origin), parent_id, now, now))
     log_event(conn, cur.lastrowid, "created", client, requester=requester)
     return cur.lastrowid
 
@@ -252,6 +288,76 @@ def transition(conn, request_id, new_state, actor, reason=None):
         (new_state, reason, time.time(), request_id))
     log_event(conn, request_id, "state", actor, old=row["state"],
               new=new_state, reason=reason)
+
+
+def set_fields(conn, request_id, **fields):
+    """Update a request's resolver fields (plan, caveats, next_attempt_at,
+    reason); call inside a transaction."""
+    allowed = {"plan", "caveats", "next_attempt_at", "reason"}
+    if not fields or set(fields) - allowed:
+        raise ValueError(f"cannot set {sorted(set(fields) - allowed)}")
+    values = [json.dumps(v) if k in ("plan", "caveats") and v is not None
+              else v for k, v in fields.items()]
+    conn.execute(
+        f"UPDATE requests SET {', '.join(f'{k} = ?' for k in fields)},"
+        " updated_at = ? WHERE id = ?",
+        (*values, time.time(), request_id))
+
+
+def add_torrent(conn, request_id, *, infohash, tracker, release, size_bytes,
+                freeleech):
+    """Record a torrent (once) and link it to a request."""
+    conn.execute(
+        "INSERT OR IGNORE INTO torrents"
+        " (hash, tracker, release, size_bytes, freeleech, added_at)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (infohash.lower(), tracker, release, size_bytes, freeleech,
+         time.time()))
+    conn.execute(
+        "INSERT OR IGNORE INTO request_torrents (request_id, hash)"
+        " VALUES (?, ?)", (request_id, infohash.lower()))
+
+
+def all_torrents(conn):
+    """Every torrent this service added, whatever became of its request:
+    the ratio and disk projections ask Transmission which are still
+    downloading (a failed request's torrents keep going)."""
+    return conn.execute("SELECT * FROM torrents").fetchall()
+
+
+def due_requests(conn, state, now):
+    """Requests in state whose next attempt is due, oldest first."""
+    return conn.execute(
+        "SELECT * FROM requests WHERE state = ?"
+        " AND (next_attempt_at IS NULL OR next_attempt_at <= ?)"
+        " ORDER BY id", (state, now)).fetchall()
+
+
+def add_watch(conn, request_id, tvmaze_id, next_check_at):
+    conn.execute(
+        "INSERT INTO season_watches (request_id, tvmaze_id, next_check_at)"
+        " VALUES (?, ?, ?)", (request_id, tvmaze_id, next_check_at))
+
+
+def due_watches(conn, now):
+    return conn.execute(
+        "SELECT w.*, r.title, r.year, r.imdb_id, r.season, r.requester,"
+        " r.origin FROM season_watches w JOIN requests r"
+        " ON r.id = w.request_id"
+        " WHERE w.done_at IS NULL AND w.next_check_at <= ?"
+        " ORDER BY w.request_id", (now,)).fetchall()
+
+
+def watch_episodes(conn, request_id):
+    return {r["episode"]: r["child_id"] for r in conn.execute(
+        "SELECT episode, child_id FROM watch_episodes WHERE request_id = ?",
+        (request_id,))}
+
+
+def add_watch_episode(conn, request_id, episode, child_id=None):
+    conn.execute(
+        "INSERT OR IGNORE INTO watch_episodes (request_id, episode, child_id)"
+        " VALUES (?, ?, ?)", (request_id, episode, child_id))
 
 
 def mark_announced(conn, request_id, state, actor):

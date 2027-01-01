@@ -4,8 +4,8 @@
 # truth for requests, their torrents, library items and Compact jobs, in
 # SQLite on the state share. Miffy (hermes, 10.0.0.5) and Claude Code
 # (ns1010301, 10.0.0.1) are its clients, each with its own bearer token
-# (`sudo media-ops-token <client>` prints a new one). The
-# resolver, download watcher and Compact queue run as their own units
+# (`sudo media-ops-token <client>` prints a new one). The resolver, and
+# later the download watcher and Compact queue, run as their own units
 # against the same database.
 
 let
@@ -19,18 +19,58 @@ let
     unittestFlags = [ "-s" "tests" ];
   };
 
+  # The same scraper the host's searching-hd-torrents skill runs.
+  hdt = pkgs.writers.writePython3Bin "hdt" {
+    libraries = with pkgs.python3Packages; [ beautifulsoup4 lxml ];
+    flakeIgnore = [ "E501" ];
+  } (builtins.readFile ../ns1010301/bin/hdt.py);
+
   listen = "10.0.0.7:8470";
   tokens = "/persistence/secrets/api-tokens";
+  # HDT_USERNAME= and HDT_PASSWORD=, copied in by hand like the host's
+  # ~/.config/hd-torrents/credentials. root's alone on disk; the resolver
+  # gets a copy through LoadCredential= for as long as it runs.
+  hdtCredentials = "/persistence/secrets/hdt-credentials";
+
+  hardening = {
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    PrivateTmp = true;
+    PrivateDevices = true;
+    NoNewPrivileges = true;
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectKernelLogs = true;
+    ProtectControlGroups = true;
+    ProtectClock = true;
+    ProtectHostname = true;
+    RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    SystemCallArchitectures = "native";
+    CapabilityBoundingSet = "";
+    UMask = "0077";
+  };
 in
 {
-  environment.systemPackages = [ mediaOps ];
+  environment.systemPackages = [ mediaOps hdt ];
 
-  # Hashes only (service/media_ops/auth.py). root writes it, the service
-  # reads it.
-  systemd.tmpfiles.settings."10-media-ops-api".${tokens}.f = {
-    user = "root";
-    group = "media-ops";
-    mode = "0640";
+  systemd.tmpfiles.settings."10-media-ops-api" = {
+    # Hashes only (service/media_ops/auth.py). root writes it, the service
+    # reads it.
+    ${tokens}.f = {
+      user = "root";
+      group = "media-ops";
+      mode = "0640";
+    };
+    ${hdtCredentials}.f = {
+      user = "root";
+      group = "root";
+      mode = "0600";
+    };
   };
 
   # Only the clients' addresses, so pt-docker-cjlarose and the other guests
@@ -62,28 +102,33 @@ in
       Group = "media-ops";
       Restart = "on-failure";
       RestartSec = 5;
-
       ReadWritePaths = [ "/var/lib/media-ops" ];
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      PrivateTmp = true;
-      PrivateDevices = true;
-      NoNewPrivileges = true;
-      ProtectKernelTunables = true;
-      ProtectKernelModules = true;
-      ProtectKernelLogs = true;
-      ProtectControlGroups = true;
-      ProtectClock = true;
-      ProtectHostname = true;
-      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
-      RestrictNamespaces = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      MemoryDenyWriteExecute = true;
-      SystemCallArchitectures = "native";
-      CapabilityBoundingSet = "";
-      UMask = "0077";
+    } // hardening;
+  };
+
+  # Picks releases for queued requests and adds them to Transmission
+  # (service/media_ops/resolver.py), reaching HDT and TVmaze directly and
+  # media-hil over ssh.
+  systemd.services.media-ops-resolver = {
+    description = "Media request resolver";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network-online.target" "media-ops-api.service" ];
+    wants = [ "network-online.target" ];
+    path = [ pkgs.openssh hdt ];
+    environment = {
+      MEDIA_OPS_DB = "/var/lib/media-ops/media-ops.db";
+      # The session cookie, so the resolver logs in once, not every call.
+      HDT_CACHE = "/var/lib/media-ops/hdt";
     };
+    unitConfig.RequiresMountsFor = [ "/var/lib/media-ops" "/persistence/secrets" ];
+    serviceConfig = {
+      ExecStart = "${mediaOps}/bin/media-ops-resolver";
+      LoadCredential = "hdt:${hdtCredentials}";
+      User = "media-ops";
+      Group = "media-ops";
+      Restart = "always";
+      RestartSec = 30;
+      ReadWritePaths = [ "/var/lib/media-ops" ];
+    } // hardening;
   };
 }

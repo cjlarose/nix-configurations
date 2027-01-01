@@ -43,6 +43,8 @@ def request_summary(row):
         "origin": json.loads(row["origin"]),
         "state": row["state"],
         "reason": row["reason"],
+        "caveats": json.loads(row["caveats"]),
+        "parent_id": row["parent_id"],
         "announced_state": row["announced_state"],
         "created_at": iso(row["created_at"]),
         "updated_at": iso(row["updated_at"]),
@@ -140,6 +142,8 @@ def request_status(conn, media_hil, row, now=None):
     state = row["state"]
     if state in db.FINISHED:
         out["next_check_seconds"] = None
+    elif state == "queued" and row["next_attempt_at"] is not None:
+        out["next_check_seconds"] = clamp_check(row["next_attempt_at"] - now)
     elif state in CHECK_AFTER:
         out["next_check_seconds"] = CHECK_AFTER[state]
     elif state == "downloading":

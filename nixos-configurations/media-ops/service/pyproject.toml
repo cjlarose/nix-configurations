@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 [project.scripts]
 media-ops-api = "media_ops.api:main"
 media-ops-token = "media_ops.auth:main"
+media-ops-resolver = "media_ops.resolver:main"
 
 [tool.setuptools]
 packages = ["media_ops"]
