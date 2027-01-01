@@ -520,7 +520,7 @@ let
   # backup would lose exactly the work the user most wanted kept.
   wikiPush = pkgs.writeShellApplication {
     name = "ai-memory-wiki-push";
-    runtimeInputs = [ pkgs.git pkgs.openssh ];
+    runtimeInputs = [ pkgs.git pkgs.openssh pkgs.gawk ];
     text = ''
       wiki=${lib.escapeShellArg wikiDir}
       remote=${lib.escapeShellArg cfg.autoPush.remote}
@@ -548,14 +548,45 @@ let
       fi
 
       if [ -n "$(git -C "$wiki" status --porcelain)" ]; then
-        echo "committing wiki state ai-memory had not yet committed"
         git -C "$wiki" add -A
         # A distinct author from ai-memory's own `ai-memory <ai-memory@local>`:
         # this commit is the backup timer's, not the daemon's, and labelling it
         # otherwise would misattribute it in the history.
+      # ai-memory keeps its raw hook logs out of git: it untracks any file
+      # named log.md or log-YYYY-MM.md whose first line after frontmatter is a
+      # hook entry (`## [timestamp] ...`), and leaves it on disk. Both halves
+      # of that test are needed, because an ordinary page may wear the name.
+      # Staging them here would re-add every log each night, only for
+      # ai-memory's next commit to drop them again. Returns 1 ("not a log")
+      # whenever it is unsure, which keeps the file in the backup.
+      is_hook_log() {
+        awk '
+          NR == 1 { sub(/^\xef\xbb\xbf/, "") }
+          fm == 1 { if ($0 == "---") fm = 2; else if (NR > 64) exit; next }
+          NR == 1 && $0 == "---" { fm = 1; next }
+          /^[[:space:]]*$/ { next }
+          { islog = ($0 ~ /^## \[/); decided = 1; exit }
+          END { exit (decided && islog) ? 0 : 1 }
+        ' "$1" 2>/dev/null
+      }
+
         git -C "$wiki" \
           -c user.name="ai-memory-backup" \
           -c user.email="ai-memory-backup@local" \
+        git -C "$wiki" diff --cached --name-only -z --diff-filter=AM |
+          while IFS= read -r -d "" path; do
+            case "''${path##*/}" in
+              log.md | log-[0-9][0-9][0-9][0-9]-[0-9][0-9].md) ;;
+              *) continue ;;
+            esac
+            if is_hook_log "$wiki/$path"; then
+              git -C "$wiki" rm --cached -q -- "$path"
+            fi
+          done
+      fi
+
+      if ! git -C "$wiki" diff --cached --quiet; then
+        echo "committing wiki state ai-memory had not yet committed"
           commit -q -m "backup: wiki state uncommitted at backup time"
       fi
 
@@ -603,7 +634,8 @@ in
       default = "${config.home.homeDirectory}/.local/share/ai-memory";
       description = ''
         Where ai-memory keeps everything: wiki/ (the git repo it commits into),
-        db/memory.sqlite (derived and rebuildable from the wiki), raw/, logs/,
+        db/memory.sqlite (derived and rebuildable from the wiki directory,
+        including the hook logs that stay out of git), raw/, logs/,
         models/, config.toml and auth.json.
 
         This is upstream's own default location -- dirs::data_local_dir() plus
@@ -853,7 +885,9 @@ in
 
         Only `wiki/` is redirected. `db/` (derived and rebuildable from the
         markdown), `raw/`, `logs/` and `models/` stay local, so what lands in the
-        repo is exactly the durable content.
+        repo is exactly the durable content. The raw hook logs in wiki/
+        (`log-YYYY-MM.md`) stay out of git too -- ai-memory untracks them -- so
+        the captured observations they hold survive only on this machine.
 
         This works because ai-memory's git surface is minimal and append-only:
         it opens the repo, commits to HEAD, and reads history. There is no

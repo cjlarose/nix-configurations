@@ -332,8 +332,10 @@
           # is a live store rather than a read-only source checkout. Cloned by
           # hand once; the check unit refuses to start ai-memory without it.
           #
-          # Only wiki/ is in git; db/ (derived, rebuildable), raw/ and logs/
-          # stay local.
+          # Only wiki/ is in git, and not all of it: ai-memory keeps the raw
+          # hook logs (wiki/.../log-YYYY-MM.md) out, so captured observations
+          # live only on this machine. db/ (derived, rebuildable from the wiki
+          # directory), raw/ and logs/ stay local.
           wikiClone = {
             enable = true;
             url = "git@github.com:cjlarose/llm-wiki.git";
