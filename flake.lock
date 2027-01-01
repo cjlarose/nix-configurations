@@ -3,16 +3,16 @@
     "ai-memory": {
       "flake": false,
       "locked": {
-        "lastModified": 1787332651,
-        "narHash": "sha256-xXlrd+aIoIqWpbMlLXYoVjJrzZS2nTmSKj0S1FcFiI0=",
+        "lastModified": 1798411300,
+        "narHash": "sha256-p+BPNRAltS1zYYWaiAk+9njVlA5TEezEf74Qu4dHo80=",
         "owner": "akitaonrails",
         "repo": "ai-memory",
-        "rev": "77e890740d3e0f34bf6665dea530372e341b6024",
+        "rev": "53c4d389b7da9b7e5d1e08131789f572bd8bdf01",
         "type": "github"
       },
       "original": {
         "owner": "akitaonrails",
-        "ref": "v1.30.0",
+        "ref": "v3.8.5",
         "repo": "ai-memory",
         "type": "github"
       }

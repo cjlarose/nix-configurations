@@ -1,9 +1,7 @@
 # akitaonrails/ai-memory -- a local-first session-memory MCP server for coding
 # agents. Not in nixpkgs, so this is the packaging.
 #
-# Being evaluated on a two-week parallel trial against the hand-rolled llm-wiki;
-# see home-manager-modules/llm-agents/ai-memory.nix for how it is wired, and the
-# trial's open question (is a task-shaped project a useful unit of memory?).
+# See home-manager-modules/llm-agents/ai-memory.nix for how it is wired.
 #
 # Built from nixpkgs-26-05 rather than the host's own pkgs because upstream's
 # rust-toolchain.toml pins channel 1.95 and workspace.rust-version is 1.95 --

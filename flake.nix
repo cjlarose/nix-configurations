@@ -147,7 +147,7 @@
       # the hook payloads this version generates against the ones checked in
       # there, so a contract change fails the BUILD rather than half-wiring the
       # hooks. Expect to re-render those files on a bump.
-      url = "github:akitaonrails/ai-memory/v1.30.0";
+      url = "github:akitaonrails/ai-memory/v3.8.5";
       flake = false;
     };
   };
