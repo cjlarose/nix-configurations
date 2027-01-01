@@ -85,10 +85,6 @@
     picktrace-nix-configurations = {
       url = "git+ssh://git@github.com/picktrace/nix-configurations";
     };
-    cjlarose-llm-wiki = {
-      url = "git+ssh://git@github.com/cjlarose/llm-wiki";
-      inputs.nixpkgs.follows = "nixpkgs-26-05";
-    };
     harness-config = {
       # cjlarose/harness-config.nix -- reusable Claude Code / agent tooling for
       # home-manager. Exposes lib.wrapClaudeCode (the terminal-env claude wrapper)
@@ -129,9 +125,9 @@
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
     ai-memory = {
-      # akitaonrails/ai-memory -- local-first session memory for coding agents,
-      # running alongside the llm-wiki rather than replacing it. flake = false,
-      # so packages/ai-memory builds it from source with our own derivation.
+      # akitaonrails/ai-memory -- local-first session memory for coding agents.
+      # flake = false, so packages/ai-memory builds it from source with our own
+      # derivation.
       #
       # Upstream added its own flake.nix in v1.29.0, and we deliberately do not
       # consume it: it makes the same core choices ours does (cargoLock.lockFile,
@@ -177,7 +173,6 @@
     microvm,
     hermes-agent,
     picktrace-nix-configurations,
-    cjlarose-llm-wiki,
     tuicr,
     llm-agents,
     gh-stack,
@@ -230,7 +225,7 @@
     in {
       nixosConfigurations = (
         import ./nixos-configurations {
-          inherit nixpkgs-26-05 nixpkgs-26-11 sharedOverlays additionalPackages home-manager-26-05 home-manager-26-11 pce fr impermanence disko determinate nix-minecraft microvm hermes-agent picktrace-nix-configurations cjlarose-llm-wiki cjlarose-home-manager-modules harness-config self;
+          inherit nixpkgs-26-05 nixpkgs-26-11 sharedOverlays additionalPackages home-manager-26-05 home-manager-26-11 pce fr impermanence disko determinate nix-minecraft microvm hermes-agent picktrace-nix-configurations cjlarose-home-manager-modules harness-config self;
         }
       );
 

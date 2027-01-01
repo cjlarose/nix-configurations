@@ -1,11 +1,11 @@
 # The LLM-agent half of cjlarose's home: Claude Code and opencode (stock
 # home-manager modules, wrapped by harness-config's lib), the superpowers plugin,
 # the nixd LSP marketplace, the Playwright MCP, and the cjlarose.llmAgents
-# tooling (herdr, tuicr, git-surgeon, skills, the wiki integration).
+# tooling (herdr, tuicr, git-surgeon, skills, ai-memory).
 #
 # Opt-in: hosts get this only by importing it alongside the base profile in
 # ./default.nix. Today that is ns1010301 alone.
-{ system, additionalPackages, llm-wiki-path ? null, llm-wiki-skill-src ? null, enablePlaywrightMcp ? false }:
+{ system, additionalPackages, enablePlaywrightMcp ? false }:
 { pkgs, lib, config, ... }:
 let
   # harness-config's lib, re-exported through additionalPackages (see
@@ -93,8 +93,8 @@ in
       };
       skipDangerousModePermissionPrompt = true;
       remoteControlAtStartup = true;
-      # Keep session transcripts effectively forever (default is 30 days). They
-      # are the source for llm-wiki backfill/capture, so retention matters.
+      # Keep session transcripts effectively forever (default is 30 days), so
+      # past sessions stay available to revisit and mine.
       cleanupPeriodDays = 3650;
       permissions.defaultMode = "bypassPermissions";
       statusLine = {
@@ -190,26 +190,12 @@ in
     # enabled via cjlarose.devTools.ghStack in ./default.nix. Same package for both, so the
     # skill always documents the extension that is actually installed.
     ghStackSkill = { enable = true; package = additionalPackages.${system}.gh-stack; };
-
-    # The read-only querying-notes skill (into ~/.claude/skills, so both claude
-    # and opencode see it) and LLM_WIKI_PATH. Only where a wiki checkout
-    # actually exists, which is also the only place llm-wiki-skill-src is
-    # threaded in below. skillSrc is the wiki flake input's skills/ tree.
-    wiki.enable = llm-wiki-path != null;
-    wiki.path = llm-wiki-path;
-    wiki.skillSrc = llm-wiki-skill-src;
   };
 
   # lavish is left at its module default (off) here and enabled per-host in
   # nixos-configurations/ns1010301, as is the Playwright MCP (enablePlaywrightMcp
   # above): a browser review tool and a chromium closure have no business on the
   # headless guests.
-  #
-  # The wiki integration needs no extra import any more: the llm-agents module
-  # installs the querying-notes skill and LLM_WIKI_PATH itself from
-  # wiki.skillSrc + wiki.path. It used to import the wiki flake's own HM module
-  # (which declared programs.llmWiki and shipped a claude-only plugin) plus
-  # wiki-bridge.nix; both are gone, and opencode now sees the skill.
   imports = [
     ../../home-manager-modules/llm-agents
   ];

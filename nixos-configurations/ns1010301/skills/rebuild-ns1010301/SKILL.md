@@ -25,7 +25,7 @@ Also **not** for `media-hil`, the bare-metal Kimsufi host that runs Jellyfin and
 - Run **on ns1010301** as `cjlarose` (Determinate Nix 3.17.1 / Nix 2.33.3). cjlarose has passwordless sudo and SSH to four of the five guests (all but `intranet-dns`).
 - **Author changes in `~/workspaces/<task>/<repo>` and land them via PR.** `~/repos` is read-only for editing. Building `main` from `~/repos/cjlarose/nix-configurations` is allowed and expected — your workspace worktrees are on feature branches and git refuses to check `main` out twice.
 - **New/untracked files must be `git add`ed** before building — nix will not see them otherwise. They need not be committed.
-- All private flake inputs are `git+ssh://`, so `ssh-agent` must have the key loaded. In `cjlarose/nix-configurations`: `pce`, `cs-automation`, `intranetHosts`, `picktrace-nix-configurations`, `cjlarose-llm-wiki`. In `picktrace/nix-configurations`: `cjlarose-home-manager-modules`, `cjlarose-llm-wiki`, `cjlarose-darwin-modules`.
+- All private flake inputs are `git+ssh://`, so `ssh-agent` must have the key loaded. In `cjlarose/nix-configurations`: `pce`, `cs-automation`, `intranetHosts`, `picktrace-nix-configurations`. In `picktrace/nix-configurations`: `cjlarose-home-manager-modules`, `cjlarose-llm-wiki`, `cjlarose-darwin-modules`.
 
 ---
 
@@ -97,7 +97,7 @@ Escape hatch, only if you genuinely need `nixos-rebuild`'s eval: override **ever
 ```sh
 nix flake archive --json | jq -r '.. | objects | select(has("path")) | .path'
 sudo nixos-rebuild switch --flake .#ns1010301 \
-  --override-input cjlarose-llm-wiki path:/nix/store/<a>-source \
+  --override-input pce path:/nix/store/<a>-source \
   --override-input picktrace-nix-configurations/cjlarose-llm-wiki path:/nix/store/<b>-source
 ```
 

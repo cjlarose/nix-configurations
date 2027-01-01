@@ -143,26 +143,6 @@
     "cjlarose-llm-wiki": {
       "inputs": {
         "nixpkgs": [
-          "nixpkgs-26-05"
-        ]
-      },
-      "locked": {
-        "lastModified": 1787436715,
-        "narHash": "sha256-j4MZeXDnoJ9ylTti3oe+1pUjL3VaIh+SKExdX93yXxs=",
-        "ref": "refs/heads/main",
-        "rev": "e6f202acf546706600e3bd1d672266059260baa8",
-        "revCount": 158,
-        "type": "git",
-        "url": "ssh://git@github.com/cjlarose/llm-wiki"
-      },
-      "original": {
-        "type": "git",
-        "url": "ssh://git@github.com/cjlarose/llm-wiki"
-      }
-    },
-    "cjlarose-llm-wiki_2": {
-      "inputs": {
-        "nixpkgs": [
           "picktrace-nix-configurations",
           "nixpkgs-26-05"
         ]
@@ -1695,7 +1675,7 @@
         "ai-memory": "ai-memory_2",
         "cjlarose-darwin-modules": "cjlarose-darwin-modules",
         "cjlarose-home-manager-modules": "cjlarose-home-manager-modules",
-        "cjlarose-llm-wiki": "cjlarose-llm-wiki_2",
+        "cjlarose-llm-wiki": "cjlarose-llm-wiki",
         "cstyles-nvr": "cstyles-nvr",
         "determinate": "determinate_2",
         "gh-stack": "gh-stack_2",
@@ -1844,7 +1824,6 @@
     "root": {
       "inputs": {
         "ai-memory": "ai-memory",
-        "cjlarose-llm-wiki": "cjlarose-llm-wiki",
         "cs-automation": "cs-automation",
         "determinate": "determinate",
         "disko": "disko",
