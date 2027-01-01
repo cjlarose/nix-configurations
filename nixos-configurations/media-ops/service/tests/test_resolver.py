@@ -770,7 +770,7 @@ class TestMigration(unittest.TestCase):
             r = db.get_request(conn, 1)
             self.assertEqual((r["caveats"], r["plan"], r["parent_id"]),
                              ("[]", None, None))
-            self.assertEqual(db.schema_version(conn), 2)
+            self.assertEqual(db.schema_version(conn), len(db.SCHEMA))
             conn.close()
 
 

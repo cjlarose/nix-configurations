@@ -4,8 +4,8 @@
 # truth for requests, their torrents, library items and Compact jobs, in
 # SQLite on the state share. Miffy (hermes, 10.0.0.5) and Claude Code
 # (ns1010301, 10.0.0.1) are its clients, each with its own bearer token
-# (`sudo media-ops-token <client>` prints a new one). The resolver, and
-# later the download watcher and Compact queue, run as their own units
+# (`sudo media-ops-token <client>` prints a new one). The resolver and the
+# download watcher, and later the Compact queue, run as their own units
 # against the same database.
 
 let
@@ -124,6 +124,28 @@ in
     serviceConfig = {
       ExecStart = "${mediaOps}/bin/media-ops-resolver";
       LoadCredential = "hdt:${hdtCredentials}";
+      User = "media-ops";
+      Group = "media-ops";
+      Restart = "always";
+      RestartSec = 30;
+      ReadWritePaths = [ "/var/lib/media-ops" ];
+    } // hardening;
+  };
+
+  # Links finished downloads into the Jellyfin library and queues their
+  # Compact versions (service/media_ops/watcher.py), through the librarian
+  # on media-hil.
+  systemd.services.media-ops-watcher = {
+    description = "Media download watcher";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network-online.target" "media-ops-api.service" ];
+    wants = [ "network-online.target" ];
+    path = [ pkgs.openssh ];
+    environment.MEDIA_OPS_DB = "/var/lib/media-ops/media-ops.db";
+    # The ssh key for media-hil is under /persistence/secrets.
+    unitConfig.RequiresMountsFor = [ "/var/lib/media-ops" "/persistence/secrets" ];
+    serviceConfig = {
+      ExecStart = "${mediaOps}/bin/media-ops-watcher";
       User = "media-ops";
       Group = "media-ops";
       Restart = "always";

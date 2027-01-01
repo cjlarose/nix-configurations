@@ -6,11 +6,21 @@ Transmission RPC methods and library verbs; this side only speaks them.
 """
 
 import json
+import shlex
 import subprocess
 
 
 class MediaHilError(Exception):
-    pass
+    def __init__(self, message, returncode=None):
+        super().__init__(message)
+        # 2 is the librarian refusing this one request (a path it won't
+        # touch, a file ffprobe can't read); anything else is media-hil or
+        # the connection.
+        self.returncode = returncode
+
+    @property
+    def refused(self):
+        return self.returncode == 2
 
 
 class MediaHil:
@@ -20,15 +30,19 @@ class MediaHil:
 
     def run(self, *argv, stdin=b""):
         try:
+            # ssh joins its arguments with spaces and the forced command
+            # splits SSH_ORIGINAL_COMMAND with shlex, so a path with a space
+            # arrives whole only if quoted here.
             proc = subprocess.run(
-                [*self.ssh, *argv], input=stdin, capture_output=True,
-                timeout=self.timeout)
+                [*self.ssh, shlex.join(argv)], input=stdin,
+                capture_output=True, timeout=self.timeout)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise MediaHilError(f"{argv[0]}: {e}") from e
         if proc.returncode != 0:
             err = proc.stderr.decode(errors="replace").strip()
             raise MediaHilError(
-                f"{argv[0]}: exit {proc.returncode}: {err[-500:]}")
+                f"{argv[0]}: exit {proc.returncode}: {err[-500:]}",
+                proc.returncode)
         return proc.stdout
 
     def rpc(self, method, arguments=None):
@@ -56,3 +70,22 @@ class MediaHil:
             return [json.loads(line) for line in out.splitlines() if line]
         except ValueError as e:
             raise MediaHilError(f"ls: bad response: {e}") from e
+
+    def probe(self, src):
+        """ffprobe's JSON for a file under completed/."""
+        out = self.run("probe", src)
+        try:
+            return json.loads(out)
+        except ValueError as e:
+            raise MediaHilError(f"probe: bad response: {e}") from e
+
+    def link(self, src, dest):
+        """Symlink dest in the library to src under completed/."""
+        self.run("link", src, dest)
+
+    def rename(self, old, new):
+        self.run("rename", old, new)
+
+    def refresh(self):
+        """Start a Jellyfin library scan."""
+        self.run("refresh")
