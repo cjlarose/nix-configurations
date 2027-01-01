@@ -117,6 +117,7 @@ def request_status(conn, media_hil, row, now=None):
             download_eta = 0
     for t in torrents:
         t["added_at"] = iso(t["added_at"])
+        t["linked_at"] = iso(t["linked_at"])
     out["torrents"] = torrents
 
     out["library"] = [

@@ -330,8 +330,9 @@ class TestStatus(TempDB):
             self.conn.execute(
                 "INSERT INTO torrents VALUES (?, 'hdt', 'Arrival', 1, NULL,"
                 " 0)", (h,))
-            self.conn.execute("INSERT INTO request_torrents VALUES (?, ?)",
-                              (rid, h))
+            self.conn.execute(
+                "INSERT INTO request_torrents (request_id, hash)"
+                " VALUES (?, ?)", (rid, h))
             db.transition(self.conn, rid, "downloading", "resolver")
         fake = FakeMediaHil(torrents=[{
             "hashString": h, "percentDone": 0.4, "eta": 3000,

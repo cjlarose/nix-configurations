@@ -177,6 +177,12 @@ SCHEMA = [
         PRIMARY KEY (request_id, episode)
     );
     """,
+    # Version 3: the download watcher (watcher.py).
+    """
+    -- When the watcher linked this torrent's files into the library for
+    -- this request; null until its download finishes and they are linked.
+    ALTER TABLE request_torrents ADD COLUMN linked_at REAL;
+    """,
 ]
 
 
@@ -380,9 +386,53 @@ def find_torrent(conn, infohash):
 
 def request_torrents(conn, request_id):
     return conn.execute(
-        "SELECT t.* FROM torrents t JOIN request_torrents rt USING (hash)"
+        "SELECT t.*, rt.linked_at FROM torrents t"
+        " JOIN request_torrents rt USING (hash)"
         " WHERE rt.request_id = ? ORDER BY t.added_at",
         (request_id,)).fetchall()
+
+
+def mark_linked(conn, request_id, infohash):
+    conn.execute(
+        "UPDATE request_torrents SET linked_at = ?"
+        " WHERE request_id = ? AND hash = ?",
+        (time.time(), request_id, infohash.lower()))
+
+
+def add_library_item(conn, request_id, *, path, infohash, source, version):
+    """Record a library file (once per path) and link it to a request.
+
+    Linking a path again points the row at the new source: the symlink
+    itself was replaced.
+    """
+    conn.execute(
+        "INSERT INTO library_items (path, hash, source, version, created_at)"
+        " VALUES (?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET"
+        " hash = excluded.hash, source = excluded.source,"
+        " version = excluded.version",
+        (path, infohash and infohash.lower(), source, version, time.time()))
+    item = conn.execute("SELECT id FROM library_items WHERE path = ?",
+                        (path,)).fetchone()["id"]
+    conn.execute(
+        "INSERT OR IGNORE INTO request_library_items (request_id, item_id)"
+        " VALUES (?, ?)", (request_id, item))
+
+
+def rename_library_item(conn, old, new, version):
+    """A link renamed in the library, e.g. to its "- Original" name."""
+    conn.execute(
+        "UPDATE library_items SET path = ?, version = ? WHERE path = ?",
+        (new, version, old))
+
+
+def add_compact_job(conn, request_id, *, source, dest):
+    """Queue a Compact encode of source (under completed/) to dest (in the
+    library), unless one to dest is already pending."""
+    conn.execute(
+        "INSERT OR IGNORE INTO compact_jobs"
+        " (request_id, source, dest, state, created_at)"
+        " VALUES (?, ?, ?, 'queued', ?)",
+        (request_id, source, dest, time.time()))
 
 
 def library_items(conn, request_id):
