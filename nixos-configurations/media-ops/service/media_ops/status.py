@@ -1,6 +1,8 @@
 """A request's status as the API reports it, with ETAs.
 
-The download ETA is Transmission's own, read live. The Compact ETA is the
+The download ETA is Transmission's own, read live; for a torrent the host's
+import queues are bringing over, it is what the copies ahead of it have
+left to send at the imports' 15 Mbps. The Compact ETA is the
 request's place in the queue times a typical encode: the median of recent
 ones for movies or for episodes, or DEFAULT_ENCODE_SECONDS before there are
 any. next_check_seconds
@@ -24,6 +26,43 @@ MIN_CHECK = 300
 MAX_CHECK = 6 * 3600
 UNKNOWN_CHECK = 1800
 CHECK_AFTER = {"queued": MIN_CHECK, "held": 3 * 3600}
+# The imports copy from the old servers over the home uplink, capped by
+# rsync --bwlimit=1875, in KiB/s: about 15 Mbps.
+IMPORT_RATE = 1875 * 1024
+
+
+def import_position(conn, infohash, now=None):
+    """Where an import stands: its queue, how many copies its queue will
+    make before it (wanted imports go first, longest-waiting request
+    first; the two queues copy side by side), and roughly how long until
+    it seeds. None if no import has that hash; "stale" if the host has
+    stopped reporting."""
+    imp = db.get_import(conn, infohash)
+    if imp is None:
+        return None
+    out = {"queue": imp["queue"], "state": imp["state"]}
+    if not db.imports_fresh(conn, time.time() if now is None else now):
+        out["stale"] = True
+        return out
+    if imp["state"] != "queued":
+        return out
+    same = [i for i in db.all_imports(conn)
+            if i["queue"] == imp["queue"] and i["state"] == "queued"]
+    wanted = [w for w in db.wanted_imports(conn)
+              if w["queue"] == imp["queue"]]
+    order = wanted + [i for i in same
+                      if i["hash"] not in {w["hash"] for w in wanted}]
+    ahead, ahead_bytes = 0, 0
+    for i in order:
+        if i["hash"] == imp["hash"]:
+            break
+        ahead += 1
+        ahead_bytes += i["size_bytes"]
+    # The copy in progress isn't counted: this is at least how long.
+    out["ahead"] = ahead
+    out["eta_seconds"] = round((ahead_bytes + imp["size_bytes"])
+                               / IMPORT_RATE)
+    return out
 
 
 def iso(ts):
@@ -113,6 +152,12 @@ def request_status(conn, media_hil, row, now=None):
         etas = []
         for t in torrents:
             info = live.get(t["hash"])
+            if info is None and t["tracker"] == "import" \
+                    and "transmission_error" not in out:
+                t["import"] = import_position(conn, t["hash"], now)
+                if t["import"] and "eta_seconds" in t["import"]:
+                    etas.append(t["import"]["eta_seconds"])
+                continue
             if info is None:
                 continue
             t["percent_done"] = info["percentDone"]

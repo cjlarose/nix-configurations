@@ -33,7 +33,7 @@ import sys
 import time
 import traceback
 
-from . import db, matching
+from . import db, matching, status
 from .media_hil import MediaHil, MediaHilError
 
 ACTOR = "watcher"
@@ -263,7 +263,8 @@ class Watcher:
             for row in rows:
                 if not torrents[row["id"]]:
                     continue
-                self.note_problems(row, torrents[row["id"]], live)
+                if self.note_problems(row, torrents[row["id"]], live):
+                    continue
                 for t in torrents[row["id"]]:
                     if t["linked_at"] is not None \
                             or not complete(live.get(t["hash"])):
@@ -271,8 +272,7 @@ class Watcher:
                     if library is None:
                         library = Library(self.media_hil.library())
                     try:
-                        self.link_torrent(row, t["hash"], live[t["hash"]],
-                                          library)
+                        self.link_torrent(row, t, live[t["hash"]], library)
                         linked = True
                     except MediaHilError as e:
                         if self.outage(e):
@@ -303,23 +303,75 @@ class Watcher:
 
     def note_problems(self, row, torrents, live):
         """Say on the request why it is stuck: a torrent gone from
-        Transmission, or one that hit a local error."""
+        Transmission, one that hit a local error or sits paused part-way,
+        or an import still to come. A request whose import failed, or
+        dropped off the host's list, fails: asked again, it is downloaded
+        instead. Whether it failed."""
         problems = []
         for t in torrents:
             if t["linked_at"] is not None:
                 continue
             info = live.get(t["hash"])
-            if info is None:
+            if info is None and t["tracker"] == "import":
+                gone = self.import_gone(t)
+                if gone:
+                    with db.transaction(self.conn):
+                        if db.get_request(self.conn, row["id"])["state"] \
+                                == "downloading":
+                            db.transition(
+                                self.conn, row["id"], "failed", ACTOR,
+                                reason=f"{gone}; ask again and it will be"
+                                       " downloaded instead")
+                    return True
+                problems.append(self.import_reason(t))
+            elif info is None:
                 problems.append(f"{t['release']} is no longer in"
                                 " Transmission")
             elif info.get("error") == LOCAL_ERROR:
                 problems.append(f"{t['release']}: {info['errorString']}")
+            elif info["status"] == 0 and info["percentDone"] < 1:
+                # Never started here: an import that didn't verify leaves
+                # its torrent so, and starting it would download the rest.
+                problems.append(
+                    f"{t['release']} is paused in Transmission at"
+                    f" {info['percentDone']:.0%}; nothing will start it")
         reason = "; ".join(problems) or None
         if reason != row["reason"]:
             with db.transaction(self.conn):
                 if db.get_request(self.conn,
                                   row["id"])["state"] == "downloading":
                     db.set_fields(self.conn, row["id"], reason=reason)
+
+    def import_gone(self, t):
+        """Why an import this request waits on will never come, or None:
+        it is gone from a fresh list. A stale list means the host's sync
+        has stopped, and a failed import is retried by its queue's full
+        run; either way a person may need to look, and the reason says
+        so."""
+        if not db.imports_fresh(self.conn, self.now()):
+            return None
+        imp = db.get_import(self.conn, t["hash"])
+        if imp is None:
+            return f"{t['release']} is no longer in the host's import queues"
+        return None
+
+    def import_reason(self, t):
+        pos = status.import_position(self.conn, t["hash"], self.now())
+        if pos is None or pos.get("stale"):
+            return (f"waiting for {t['release']} from the host's imports,"
+                    " which haven't reported in a while")
+        if pos["state"] == "failed":
+            # The full run tries it again, or a person has to.
+            return (f"{t['release']}: its import from {pos['queue']} failed;"
+                    " it's retried when that queue's full run reaches it")
+        if pos["state"] == "seeding":
+            # Seeding by the host's account but not (yet) in Transmission's
+            # view here: a moment's lag.
+            return f"{t['release']}: its import from {pos['queue']} is done"
+        ahead = pos["ahead"]
+        return (f"waiting for {t['release']} to be copied over from the"
+                f" {pos['queue']} server"
+                + (f" ({ahead} ahead of it)" if ahead else " (next)"))
 
     def error(self, request_id, e):
         print(f"request {request_id}: {e}", file=sys.stderr, flush=True)
@@ -379,7 +431,10 @@ class Watcher:
 
     # Linking one torrent -------------------------------------------------
 
-    def link_torrent(self, row, infohash, info, library):
+    def link_torrent(self, row, t, info, library):
+        infohash = t["hash"]
+        imp = db.get_import(self.conn, infohash) \
+            if t["tracker"] == "import" else None
         base = info["downloadDir"].rstrip("/")
         if base != DOWNLOAD_DIR and not base.startswith(DOWNLOAD_DIR + "/"):
             raise ValueError(f"{info['downloadDir']} is not under"
@@ -389,7 +444,11 @@ class Watcher:
         videos = [f for f in files if f.lower().endswith(VIDEO)
                   and not is_sample(f) and not is_hidden(f)]
         run = Run(self.conn, self.media_hil, row["id"], infohash, library)
-        if row["kind"] == "movie":
+        if imp is not None:
+            # Where the host's import plan puts it, the names library.sh
+            # links too: it knows file names this can't parse.
+            run.planned(row, json.loads(imp["files"]))
+        elif row["kind"] == "movie":
             run.movie(row, videos)
         else:
             run.episodes(row, videos)
@@ -490,6 +549,26 @@ class Run:
             chosen[base] = (src, info)
         for base, (src, info) in sorted(chosen.items()):
             self.version(src, base, info)
+
+    def planned(self, row, pairs):
+        """An import's files, as (source under completed/, library path
+        without extension) from its plan; only what row asks for."""
+        for src, dest in sorted(pairs, key=lambda p: p[1]):
+            if row["kind"] == "movie":
+                # A trilogy's import holds three films.
+                parts = dest.split("/")
+                if len(parts) < 3 or parts[0] != "Movies" \
+                        or not matching.folder_matches(parts[1], row):
+                    self.skipped.append(f"{src}: not asked for")
+                    continue
+            else:
+                ep = episode_range(dest)
+                if ep is None or ep[0] != row["season"] or (
+                        row["kind"] == "episode"
+                        and not ep[1] <= row["episode"] <= ep[2]):
+                    self.skipped.append(f"{src}: not asked for")
+                    continue
+            self.version(src, dest, self.media_hil.probe(src))
 
     def version(self, src, base, info):
         """Link src as the file at base (a path without extension): as an

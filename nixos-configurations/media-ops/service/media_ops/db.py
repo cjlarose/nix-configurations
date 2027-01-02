@@ -198,6 +198,26 @@ SCHEMA = [
     -- against it. Null for a job that found its Compact already made.
     ALTER TABLE compact_jobs ADD COLUMN encode_started_at REAL;
     """,
+    # Version 5: the host's import queues (CJL-107).
+    """
+    -- Torrents the host's import scripts are bringing over from the old
+    -- servers, as the host last reported them (PUT /imports): a request for
+    -- one of these titles waits for its import instead of downloading it
+    -- again. position is its place in the order the scripts run (the pve
+    -- queue, then TrueNAS); files is their plan for it, a JSON list of
+    -- [source under completed/, library path without extension].
+    CREATE TABLE imports (
+        hash TEXT PRIMARY KEY
+            CHECK (length(hash) = 40 AND hash NOT GLOB '*[^0-9a-f]*'),
+        queue TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        files TEXT NOT NULL DEFAULT '[]',
+        state TEXT NOT NULL CHECK (state IN ('queued', 'seeding', 'failed')),
+        updated_at REAL NOT NULL
+    );
+    """,
 ]
 
 
@@ -586,3 +606,53 @@ def events(conn, request_id):
     return conn.execute(
         "SELECT * FROM events WHERE request_id = ? ORDER BY id",
         (request_id,)).fetchall()
+
+
+# The host reports every two minutes; a list older than this means its
+# sync has stopped (the host rebooted, say), and nothing in it is trusted.
+IMPORTS_STALE = 15 * 60
+
+
+def replace_imports(conn, items, now=None):
+    """The host's import queues, whole; call inside a transaction."""
+    now = time.time() if now is None else now
+    conn.execute("DELETE FROM imports")
+    for i in items:
+        conn.execute(
+            "INSERT INTO imports (hash, queue, position, name, size_bytes,"
+            " files, state, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (i["hash"], i["queue"], i["position"], i["name"],
+             i["size_bytes"], json.dumps(i["files"]), i["state"], now))
+
+
+def imports_fresh(conn, now):
+    """Whether the host has reported its imports lately."""
+    row = conn.execute("SELECT max(updated_at) FROM imports").fetchone()
+    return row[0] is not None and now - row[0] < IMPORTS_STALE
+
+
+def all_imports(conn):
+    return conn.execute("SELECT * FROM imports ORDER BY position").fetchall()
+
+
+def import_paths(imp):
+    """An import's planned library paths (without extensions)."""
+    return [dest for _, dest in json.loads(imp["files"])]
+
+
+def get_import(conn, infohash):
+    return conn.execute("SELECT * FROM imports WHERE hash = ?",
+                        (infohash.lower(),)).fetchone()
+
+
+def wanted_imports(conn):
+    """Queued imports a live request is waiting on, the longest-waiting
+    request's first: the order the host should bring them over in."""
+    placeholders = ", ".join("?" * len(LIVE))
+    return conn.execute(
+        "SELECT i.*, min(r.id) AS first_request FROM imports i"
+        " JOIN request_torrents rt ON rt.hash = i.hash"
+        " JOIN requests r ON r.id = rt.request_id"
+        f" WHERE i.state = 'queued' AND r.state IN ({placeholders})"
+        " GROUP BY i.hash ORDER BY first_request, i.position",
+        sorted(LIVE)).fetchall()

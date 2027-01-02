@@ -6,10 +6,11 @@ Every POLL seconds it:
 1. starts held requests there is now room for, oldest first;
 2. checks watched seasons for newly aired episodes, filing an episode
    request (parent_id set, same requester and origin) for each;
-3. resolves each queued request that is due: picks releases by the
-   searching-hd-torrents rules (releases.py), checks the ratio and the
-   disk, and adds the torrents, so the request moves to downloading,
-   held or not_found.
+3. resolves each queued request that is due: one the host's import queues
+   already hold (db.imports) waits for its import, with no search; any
+   other gets releases picked by the searching-hd-torrents rules
+   (releases.py), a ratio and disk check, and its torrents added, so the
+   request moves to downloading, held or not_found.
 
 What was picked and why goes on the request as caveats, for the requester:
 no English subtitles listed, a single seeder, an encode where a remux was
@@ -153,6 +154,11 @@ class Resolver:
 
     def resolve(self, row):
         try:
+            if not row["plan"]:
+                imports = self.importable(row)
+                if imports:
+                    self.wait_for_imports(row, imports)
+                    return
             plan = json.loads(row["plan"]) if row["plan"] else self.plan(row)
             self.start(row, plan)
         except NotFound as e:
@@ -389,12 +395,19 @@ class Resolver:
         ids = [r["id"] for r in plan["releases"]]
         present = {t["hashString"] for t in self.media_hil.torrents(
             ids, ("hashString",))}
-        todo = [r for r in plan["releases"] if r["id"] not in present]
+        # A release an import is bringing over costs neither ratio nor
+        # room beyond what the import already takes.
+        todo = [r for r in plan["releases"] if r["id"] not in present
+                and not self.queued_import(r["id"])]
         counted = sum(r["counted_bytes"] for r in todo)
         size = sum(r["size_bytes"] for r in todo)
         if not todo:
             return True, None
-        ours = db.all_torrents(self.conn)
+        # An import's torrent sits in Transmission paused until it
+        # verifies; what it "has left" is copied in, never downloaded.
+        imported = {i["hash"] for i in db.all_imports(self.conn)}
+        ours = [t for t in db.all_torrents(self.conn)
+                if t["hash"] not in imported]
         left = {}
         if ours:
             left = {t["hashString"]: t.get("leftUntilDone", 0)
@@ -423,6 +436,55 @@ class Resolver:
                            " free after downloads in progress); starts once"
                            " there is room")
         return True, None
+
+    def importable(self, row):
+        """The host's imports that deliver what row asks for, if they do
+        it whole: a season only when it has finished airing and the imports
+        hold every episode of it, else it is downloaded as usual. A stale
+        list, or an import that failed, counts for nothing."""
+        if not db.imports_fresh(self.conn, self.now()):
+            return []
+        imports = [i for i in matching.import_matches(
+            db.all_imports(self.conn), row) if i["state"] != "failed"]
+        if not imports or row["kind"] != "season":
+            return imports
+        covered = set()
+        for imp in imports:
+            for path in db.import_paths(imp):
+                m = matching.EPISODE.search(path.rsplit("/", 1)[-1])
+                if m and int(m.group(1)) == row["season"]:
+                    first = int(m.group(2))
+                    covered.update(range(first, int(m.group(3) or first) + 1))
+        _, st, _ = self.identify(row)
+        if st["state"] == "complete" and set(st["episodes"]) <= covered:
+            return imports
+        return []
+
+    def wait_for_imports(self, row, imports):
+        """The host is already bringing this title over from an old
+        server: no download. The request follows the import's torrent, and
+        the host moves it to the front of its queue (GET /imports/wanted);
+        the watcher links it once it seeds."""
+        with db.transaction(self.conn):
+            if db.get_request(self.conn, row["id"])["state"] != "queued":
+                return
+            for imp in imports:
+                db.add_torrent(self.conn, row["id"], infohash=imp["hash"],
+                               tracker="import", release=imp["name"],
+                               size_bytes=imp["size_bytes"], freeleech=None)
+            db.set_fields(self.conn, row["id"], next_attempt_at=None,
+                          reason=None)
+            db.transition(self.conn, row["id"], "downloading", ACTOR)
+            db.log_event(self.conn, row["id"], "importing", ACTOR,
+                         imports=[i["name"] for i in imports])
+
+    def queued_import(self, infohash):
+        """Whether an import owns this torrent: queued, or failed and
+        left for a person or the full run to retry. Never downloaded from
+        the tracker, however old the list: the import would copy over it
+        mid-download."""
+        imp = db.get_import(self.conn, infohash)
+        return imp is not None and imp["state"] in ("queued", "failed")
 
     def start_held(self):
         for row in db.due_requests(self.conn, "held", self.now()):
@@ -465,10 +527,15 @@ class Resolver:
                 return
             db.set_fields(self.conn, row["id"], plan=plan)
         for rel in plan["releases"]:
-            infohash = self.add(row["id"], rel)
+            # The pick may be a torrent an import is bringing over under
+            # another title or year: wait for it rather than download it.
+            if self.queued_import(rel["id"]):
+                infohash, tracker = rel["id"], "import"
+            else:
+                infohash, tracker = self.add(row["id"], rel), "hdt"
             with db.transaction(self.conn):
                 db.add_torrent(self.conn, row["id"], infohash=infohash,
-                               tracker="hdt", release=rel["title"],
+                               tracker=tracker, release=rel["title"],
                                size_bytes=rel["size_bytes"],
                                freeleech=rel["freeleech"])
         with db.transaction(self.conn):

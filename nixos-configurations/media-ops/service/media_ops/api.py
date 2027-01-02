@@ -23,6 +23,7 @@ import os
 import re
 import socket
 import sys
+import time
 import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,6 +33,9 @@ from .auth import Tokens
 from .media_hil import MediaHil, MediaHilError
 
 MAX_BODY = 16 * 1024
+# The whole import list: ~130 torrents, a season pack's plan a path per
+# episode.
+MAX_IMPORTS_BODY = 2 * 1024 * 1024
 MAX_ORIGIN = 2048
 IMDB_ID = re.compile(r"^tt\d{7,9}$")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -67,6 +71,55 @@ def int_field(body, name, lo, hi, required):
             or not lo <= value <= hi:
         raise HTTPError(400, f"{name} must be an integer in {lo}..{hi}")
     return value
+
+
+IMPORTS_CLIENT = "claude-code"
+IMPORT_STATES = {"queued", "seeding", "failed"}
+MAX_IMPORTS = 2000
+MAX_IMPORT_PATHS = 500
+
+
+def path_ok(p):
+    return isinstance(p, str) and 0 < len(p) <= 500 \
+        and not CONTROL.search(p) and not p.startswith("/")
+
+
+def parse_imports(body):
+    if not isinstance(body, dict) or set(body) != {"imports"} \
+            or not isinstance(body["imports"], list):
+        raise HTTPError(400, 'body must be {"imports": [...]}')
+    if len(body["imports"]) > MAX_IMPORTS:
+        raise HTTPError(400, f"over {MAX_IMPORTS} imports")
+    items, seen = [], set()
+    for n, i in enumerate(body["imports"]):
+        where = f"imports[{n}]"
+        if not isinstance(i, dict) or set(i) != {
+                "hash", "queue", "position", "name", "size_bytes", "files",
+                "state"}:
+            raise HTTPError(400, f"{where} must have hash, queue, position,"
+                                 " name, size_bytes, files, state")
+        h = i["hash"]
+        if not isinstance(h, str) or not re.fullmatch(r"[0-9a-f]{40}", h):
+            raise HTTPError(400, f"{where}.hash must be 40 lowercase hex")
+        if h in seen:
+            raise HTTPError(400, f"{where}.hash is listed twice")
+        seen.add(h)
+        text_field(i, "queue", 40)
+        text_field(i, "name", 500)
+        int_field(i, "position", 0, 10**6, required=True)
+        int_field(i, "size_bytes", 0, 2**50, required=True)
+        if i["state"] not in IMPORT_STATES:
+            raise HTTPError(400, f"{where}.state must be one of "
+                                 f"{', '.join(sorted(IMPORT_STATES))}")
+        files = i["files"]
+        if not isinstance(files, list) or len(files) > MAX_IMPORT_PATHS \
+                or not all(isinstance(f, list) and len(f) == 2
+                           and all(path_ok(p) for p in f) for f in files):
+            raise HTTPError(400, f"{where}.files must be a list of up to"
+                                 f" {MAX_IMPORT_PATHS} [source, library"
+                                 " path] pairs")
+        items.append(i)
+    return items
 
 
 def parse_new_request(body):
@@ -221,9 +274,39 @@ class Service:
         if kind not in (None, "movie", "show"):
             raise HTTPError(400, "kind must be movie or show")
         titles = matching.catalog(self.media_hil.library())
+        # What the host's imports are still bringing over, as if it were
+        # already linked: titles that will be here.
+        conn = self.connect()
+        try:
+            imports = db.all_imports(conn) \
+                if db.imports_fresh(conn, time.time()) else []
+            coming = [{"path": p + ".mkv"}
+                      for i in imports if i["state"] == "queued"
+                      for p in db.import_paths(i)]
+        finally:
+            conn.close()
+        importing = [{k: v for k, v in t.items()
+                      if k not in ("available", "versions")}
+                     for t in matching.catalog(coming)]
         return 200, {
             "titles": matching.search_catalog(titles, words, year, kind),
-            "library_titles": len(titles)}
+            "library_titles": len(titles),
+            "importing": matching.search_catalog(importing, words, year,
+                                                 kind)}
+
+    def put_imports(self, conn, body):
+        """The host's import queues, whole (CJL-107)."""
+        items = parse_imports(body)
+        with db.transaction(conn):
+            db.replace_imports(conn, items)
+        return 200, {"imports": len(items)}
+
+    def wanted_imports(self, conn):
+        """Queued imports a live request is waiting on, in the order the
+        host should copy them."""
+        return 200, {"imports": [
+            {"hash": i["hash"], "queue": i["queue"], "name": i["name"]}
+            for i in db.wanted_imports(conn)]}
 
     def announced(self, conn, client, request_id, body):
         if not isinstance(body, dict) or set(body) != {"state"} \
@@ -265,7 +348,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def body(self):
+    def body(self, max_body=MAX_BODY):
         if "Transfer-Encoding" in self.headers:
             raise HTTPError(411, "send a Content-Length, not chunks")
         try:
@@ -274,8 +357,8 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(400, "bad Content-Length")
         if length < 0:
             raise HTTPError(400, "bad Content-Length")
-        if length > MAX_BODY:
-            raise HTTPError(413, f"body over {MAX_BODY} bytes")
+        if length > max_body:
+            raise HTTPError(413, f"body over {max_body} bytes")
         data = self.rfile.read(length)
         self.body_read = True
         try:
@@ -310,6 +393,15 @@ class Handler(BaseHTTPRequestHandler):
             if m and m.group(2) and method == "POST":
                 return service.announced(
                     conn, client, int(m.group(1)), self.body())
+            if url.path.startswith("/imports") and client != IMPORTS_CLIENT:
+                # Only Claude Code's client, on the host that runs the
+                # imports, reports or reads them; checked before the body
+                # is read.
+                raise HTTPError(403, f"only {IMPORTS_CLIENT} handles imports")
+            if url.path == "/imports" and method == "PUT":
+                return service.put_imports(conn, self.body(MAX_IMPORTS_BODY))
+            if url.path == "/imports/wanted" and method == "GET":
+                return service.wanted_imports(conn)
             raise HTTPError(404, f"no route for {method} {url.path}")
         finally:
             conn.close()
@@ -337,6 +429,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.dispatch("POST")
+
+    def do_PUT(self):
+        self.dispatch("PUT")
 
 
 class Server(ThreadingHTTPServer):
