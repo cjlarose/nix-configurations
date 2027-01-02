@@ -6,8 +6,10 @@
     GET  /requests                  list: ?state=a,b &client= &unannounced=1
                                     &limit=
     GET  /requests/<id>             status with ETAs; ?events=1 adds the log
-    POST /requests/<id>/announced   {"state": ...}: the client has told its
-                                    requester about this state
+    POST /requests/<id>/announced   {"state": ...}: the client is telling
+                                    its requester about this state; 409 if
+                                    that isn't the state, or was already
+                                    announced
     GET  /library                   what the library holds, however it got
                                     there: ?q= (title words; a trailing
                                     "(1989)" is the year) &year= (a show's
@@ -320,6 +322,12 @@ class Service:
                 raise HTTPError(
                     409, f"request {request_id} is {row['state']}, "
                          f"not {body['state']}")
+            # So that of two clients about to announce the same thing, only
+            # the first is told to go ahead.
+            if row["announced_state"] == body["state"]:
+                raise HTTPError(
+                    409, f"request {request_id} was already announced as "
+                         f"{body['state']}")
             db.mark_announced(conn, request_id, body["state"], client)
             row = db.get_request(conn, request_id)
         return 200, {"request": status.request_summary(row)}
