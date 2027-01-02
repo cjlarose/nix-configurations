@@ -650,6 +650,8 @@ class TestAPI(unittest.TestCase):
                               {"state": "queued"})
         self.assertEqual((code, out["request"]["announced_state"]),
                          (200, "queued"))
+        self.assertEqual(self.call("POST", f"/requests/{a}/announced",
+                                   {"state": "queued"})[0], 409)
         code, out = self.call("GET", "/requests?unannounced=1")
         self.assertEqual([r["id"] for r in out["requests"]], [b])
         self.assertEqual(self.call("GET", "/requests/999")[0], 404)
