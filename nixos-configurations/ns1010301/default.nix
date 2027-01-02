@@ -81,11 +81,19 @@
           # The ~/repos + ~/workspaces layout and the commit and PR
           # conventions, shared with xps15.
           ../../home/cjlarose/agent-conventions.nix
-          # hdt, transmission-rpc and media-transcode, the helpers behind the
-          # searching-hd-torrents, managing-transmission and transcoding-media
-          # skills below.
+          # media-request, hdt, transmission-rpc and media-transcode, the
+          # helpers behind the media skills below. media-request files
+          # requests with media-ops, which does the rest; the others are for
+          # what it doesn't do.
           ({ pkgs, ... }: {
             home.packages = [
+              # With the claude-code client's token, which the host's
+              # media-import-sync also uses; requests are Christopher's.
+              (import ../media-ops/client {
+                inherit pkgs;
+                tokenFile = "~/.config/media-ops/token";
+                requester = "christopher";
+              })
               (pkgs.writers.writePython3Bin "hdt" {
                 libraries = with pkgs.python3Packages; [ beautifulsoup4 lxml ];
                 flakeIgnore = [ "E501" ];

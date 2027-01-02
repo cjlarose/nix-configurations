@@ -1,17 +1,44 @@
 ---
 name: searching-hd-torrents
-description: Use when asked to get, download, find or grab a movie or TV show for Jellyfin, or to search hd-torrents.org (HDT) for a release. Searches the private tracker with the hdt helper, picks the best release by cjlarose's preferences (1080p, AVC, English subtitles, highest-bitrate Blu-ray remux), downloads its .torrent and hands it to managing-transmission. Triggers on "download <title>", "get <show> season 2", "find a remux of", "search HDT", "add <movie> to Jellyfin" when the title is not downloaded yet.
+description: Use when asked to get, download, find or grab a movie or TV show for Jellyfin, or to search hd-torrents.org (HDT) for a release. Files the request with media-ops (media-request), which picks the release, downloads it and puts it in Jellyfin; searches the private tracker by hand with the hdt helper only when the user wants to choose, or the service can't. The hand search ranks by cjlarose's preferences (1080p, AVC, English subtitles, highest-bitrate Blu-ray remux), downloads the .torrent and hands it to managing-transmission. Triggers on "download <title>", "get <show> season 2", "find a remux of", "search HDT", "add <movie> to Jellyfin" when the title is not downloaded yet.
 ---
 
 # searching-hd-torrents
 
-Turn a title into a `.torrent` file from **hd-torrents.org**, chosen by cjlarose's preferences, then hand it on. This is the first of three steps:
+Get a title into Jellyfin from **hd-torrents.org**. Runs on **ns1010301**.
+
+## The default: file a request
+
+The **media-ops** service (the `media-ops` microvm) does the whole pipeline: it picks a release by the same rules as below (tiers, English subtitles, seeders, the 2.10 ratio floor, free space), adds it to Transmission, links the finished files into Jellyfin, and makes the Compact version. Miffy files requests with it from Discord; so do you:
+
+```sh
+media-request library --q "juno" --year 2007 --kind movie   # already there, or being imported?
+media-request request --kind movie --title "Juno" --year 2007 --imdb-id tt0467406
+media-request request --kind season --title "Suits" --year 2011 --season 4
+media-request status <id>          # state, release, ETAs; --events for its log
+media-request list [--all]         # everyone's requests, Miffy's too
+```
+
+Settle the title first, as in Step 1 below: a movie's release year, a show's **first-air year**, the IMDb id when you know it, one request per season. `--requester` defaults to `christopher`.
+
+`request` answers with the request's state. A `queued` request with a `reason` found nothing it would take yet and looks again later; `held` means it has a release but is waiting on disk space or the 2.10 ratio floor (`reason` says which), and starts by itself when there is room; `not_found` means nothing suitable exists. A Compact that failed for good leaves the request `available`, with a `reason` saying so (see transcoding-media). `"duplicate": "library"` means it's already in Jellyfin, and `"duplicate": "request"` that someone already asked. A title the host's old-server imports are bringing over (`importing` in `library`) is waited for, not downloaded again.
+
+**Use the hand search below only when:**
+- the user wants to see the candidates or choose the release themselves;
+- the request went `not_found`, or sits `queued` or `held` with a `reason`, and the user wants you to look;
+- you need to know whether an info hash is still on HDT (Step 4).
+
+Don't do both for one title. If you pick a release by hand, say so, and don't also file a request for it: the service would download its own.
+
+## By hand
+
+This is the first of three steps:
 
 1. **searching-hd-torrents** (this skill): pick a release and fetch its `.torrent`
 2. **managing-transmission**: add it, wait for it to finish
 3. **adding-media-to-jellyfin**: put the finished file in the Jellyfin library (and **transcoding-media** for a Compact version, when it calls for one)
 
-Runs on **ns1010301**. The `hdt` helper is on PATH there.
+The `hdt` helper is on PATH.
 
 ## Credentials
 

@@ -15,6 +15,20 @@ Make an additional version of a title already in the Jellyfin library on **media
 
 Library paths, naming and the 15 Mbps rule live in **adding-media-to-jellyfin**. That skill sends a fresh download here when it needs a Compact version. This skill also stands alone, for titles already in the library.
 
+## A media-ops request's Compact version
+
+For a title fetched by a **media-ops** request, the service's own Compact queue (on the media-ops microvm, in a sandbox of its own) makes the Compact version, with the arguments below; the request goes `ready` when it's done. Don't encode one by hand for it as well. `media-request status <id>` shows each job in `compact_jobs[]` (state, phase, progress, `error`) and its ETA.
+
+A job that fails three times, or on a source that can't make a good Compact, fails for good: the request stays `available`, with the `reason`, and nobody is told it's ready. Read the `error`, deal with the cause, then queue it again:
+
+```sh
+media-request retry <id>     # Claude Code's client only
+```
+
+It queues each failed Compact again (`retried` lists them). If the queue can't make a good one from that source, make it by hand below instead, to the same `- Compact` path (a real file, as media-transcode writes, not a link), then run `retry` anyway: with nothing left to encode, it moves the request to `ready`, which nothing else would notice. It answers 409 when the request isn't `available`, or its Compacts are still queued or running.
+
+The rest of this skill is for titles the service didn't fetch, Browser copies, and subtitle remuxes.
+
 The files live on media-hil, but **encodes run here on ns1010301**: its Ryzen 7 5800X encodes about 4× as fast as media-hil's 4-core Xeon D-1521 (measured 2.8-3.05× realtime against media-hil's 0.75-0.81×, with the VMs' usual load), and copying a source over takes about 3 minutes per 10 GB. `media-transcode` does the round trip. Probes and stream-copy remuxes, which take seconds, stay on media-hil (`ssh media-hil`). Send media-hil commands as a quoted heredoc (`ssh media-hil 'bash -s' <<'EOF' … EOF`) so paths with spaces and apostrophes arrive intact.
 
 > **Reference knowledge lives in the LLM wiki** — read it with the `querying-notes` skill:

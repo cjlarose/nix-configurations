@@ -1,13 +1,20 @@
 ---
 name: adding-media-to-jellyfin
-description: Use when a Transmission download on media-hil has finished and needs to go into the Jellyfin library, when backfilling a season into an existing show, or when a title is in the library but misnamed, split into separate items, or missing from the Jellyfin UI. Probes the file with ffprobe, symlinks the original into the library under Jellyfin's naming convention, decides whether it also needs a Compact version (made with transcoding-media), and triggers a library scan. Triggers on "add to Jellyfin", "the download finished", "symlink into the library", "put it in the library", "it's not showing up in Jellyfin".
+description: Use when a Transmission download on media-hil that media-ops isn't handling has finished and needs to go into the Jellyfin library, when backfilling a season into an existing show, or when a title is in the library but misnamed, split into separate items, or missing from the Jellyfin UI. Probes the file with ffprobe, symlinks the original into the library under Jellyfin's naming convention, decides whether it also needs a Compact version (made with transcoding-media), and triggers a library scan. Triggers on "add to Jellyfin", "the download finished", "symlink into the library", "put it in the library", "it's not showing up in Jellyfin".
 ---
 
 # adding-media-to-jellyfin
 
 Add downloaded media from the Transmission completed directory to the Jellyfin library on **media-hil**. The original is always symlinked in. When its bitrate is more than the home connection carries reliably, a lower-bitrate **Compact** version goes alongside it as a second Jellyfin version, and plays by default. The encode itself is **transcoding-media**'s job. This skill decides it is needed and names it.
 
-It is the last step of the media pipeline: **searching-hd-torrents** picks a release, **managing-transmission** downloads it and reports where the finished files are, and this skill takes it from there.
+It is the last step of the hand-driven media pipeline: **searching-hd-torrents** picks a release, **managing-transmission** downloads it and reports where the finished files are, and this skill takes it from there.
+
+**A media-ops request needs none of this.** Its download watcher links the finished files by these same rules, queues the Compact version when the Original is over 15 Mbps, and rescans; `media-request status <id>` shows the `library` paths it made. Use this skill for what it doesn't do:
+- a torrent you added by hand;
+- a title in the library that is misnamed, split into separate items, or missing from the UI, whoever linked it;
+- backfilling a season, or any title the service didn't fetch.
+
+The host's old-server imports (`~/.local/state/media-old-import/`, `truenas-hdt-import/`) link their own titles with `library.sh`, until they finish and CJL-97 retires them.
 
 You run on ns1010301; the files and Jellyfin are on media-hil, so every command here goes over `ssh media-hil` (an alias with a pinned host key). Send multi-line work as a quoted heredoc, so paths with spaces and apostrophes reach media-hil intact and nothing expands on ns1010301:
 
