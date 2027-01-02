@@ -75,9 +75,11 @@ not in the table is filed under their display name as it appears in the chat.
 
 - **HTTP 201** — filed. `request.id` is its number; `request.state` says
   where it is:
-  - `queued`: the service is looking for a release.
-  - `held`: it found nothing acceptable yet, or is waiting on disk or ratio;
-    `reason` says why. It keeps retrying.
+  - `queued`: the service is looking for a release. With a `reason`, it
+    found nothing acceptable yet (say, not on the tracker) and will look
+    again later.
+  - `held`: it has a release but is waiting on disk space or the tracker
+    ratio; `reason` says which. It starts by itself when there's room.
   - `downloading`: `torrents[]` names each release (`name`), with
     `percent_done` and `eta_seconds`. A torrent with `tracker: "import"` is
     being copied over from an old server; its `import.eta_seconds` is the ETA.
@@ -106,9 +108,11 @@ media-request status <id>
 ```
 
 Report the state in plain words, with the ETA. `available` is "downloaded,
-still making the streaming version, about N left" — not ready. If a Compact
-job has failed for good (`compact_jobs[].state` is `failed`), say it's stuck
-and that Christopher has to look at it; it won't become ready on its own.
+still making the streaming version, about N left" — not ready. If its
+`reason` says its Compact version failed, that failure was for good: say it's
+stuck and that Christopher has to look at it; it won't become ready on its
+own. (Go by the `reason`, not by a `failed` entry in `compact_jobs[]`: one
+stays listed after Christopher retries it, beside the new attempt.)
 
 If the answer is that it has finished (`ready`, `not_found` or `failed`), run
 `media-request announced <id> <state>` first, so the watcher doesn't announce
