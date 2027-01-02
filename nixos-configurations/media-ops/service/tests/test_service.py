@@ -658,6 +658,63 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(self.call("POST", "/requests/999/announced",
                                    {"state": "queued"})[0], 404)
 
+    def failed_compact(self):
+        """A request left available by a Compact that failed for good."""
+        rid = self.request()[1]["request"]["id"]
+        original = "Movies/Arrival (2016)/Arrival (2016) - Original.mkv"
+        conn = self.server.service.connect()
+        with db.transaction(conn):
+            db.add_torrent(conn, rid, infohash="ab" * 20, tracker="hdt",
+                           release="Arrival 2016", size_bytes=1,
+                           freeleech=None)
+            db.transition(conn, rid, "downloading", "resolver")
+            db.add_library_item(conn, rid, path=original, infohash="ab" * 20,
+                                source="ab/Arrival.mkv", version="original")
+            db.transition(conn, rid, "available", "watcher")
+            db.add_compact_job(conn, rid, source="ab/Arrival.mkv",
+                               dest=db.compact_path(original))
+            job = db.compact_jobs(conn, rid)[0]["id"]
+            db.set_compact_job(conn, job, state="failed", error="oom")
+            db.set_fields(conn, rid, reason="its Compact version failed: oom")
+        conn.close()
+        return rid, db.compact_path(original)
+
+    def test_retry(self):
+        rid, dest = self.failed_compact()
+        path = f"/requests/{rid}/retry"
+        self.assertEqual(self.call("POST", path)[0], 403)
+        code, out = self.call("POST", path, token="c-token")
+        self.assertEqual((code, out["retried"]), (200, [dest]))
+        self.assertEqual(out["request"]["reason"], None)
+        conn = self.server.service.connect()
+        self.assertEqual([j["state"] for j in db.compact_jobs(conn, rid)],
+                         ["failed", "queued"])
+        conn.close()
+        # Queued again, so nothing has failed any more.
+        self.assertEqual(self.call("POST", path, token="c-token")[0], 409)
+        self.assertEqual(self.call("POST", "/requests/999/retry",
+                                   token="c-token")[0], 404)
+
+    def test_retry_after_a_compact_made_by_hand(self):
+        rid, dest = self.failed_compact()
+        # Nothing left to encode, and nothing else would notice.
+        self.media_hil.entries.append({"path": dest})
+        code, out = self.call("POST", f"/requests/{rid}/retry",
+                              token="c-token")
+        self.assertEqual((code, out["retried"], out["request"]["state"]),
+                         (200, [], "ready"))
+        conn = self.server.service.connect()
+        self.assertEqual([j["state"] for j in db.compact_jobs(conn, rid)],
+                         ["failed"])
+        conn.close()
+        self.assertEqual(self.call("POST", f"/requests/{rid}/retry",
+                                   token="c-token")[0], 409)
+
+    def test_retry_needs_an_available_request(self):
+        queued = self.request(title="Heat", year=1995)[1]["request"]["id"]
+        self.assertEqual(self.call("POST", f"/requests/{queued}/retry",
+                                   token="c-token")[0], 409)
+
 
 if __name__ == "__main__":
     unittest.main()

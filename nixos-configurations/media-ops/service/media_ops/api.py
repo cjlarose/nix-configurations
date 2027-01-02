@@ -10,6 +10,9 @@
                                     its requester about this state; 409 if
                                     that isn't the state, or was already
                                     announced
+    POST /requests/<id>/retry       queue an available request's failed
+                                    Compact versions again (Claude Code
+                                    only)
     GET  /library                   what the library holds, however it got
                                     there: ?q= (title words; a trailing
                                     "(1989)" is the year) &year= (a show's
@@ -76,6 +79,8 @@ def int_field(body, name, lo, hi, required):
 
 
 IMPORTS_CLIENT = "claude-code"
+# Retrying a failed Compact is a person's call, made from ns1010301.
+OPERATOR_CLIENT = "claude-code"
 IMPORT_STATES = {"queued", "seeding", "failed"}
 MAX_IMPORTS = 2000
 MAX_IMPORT_PATHS = 500
@@ -333,7 +338,41 @@ class Service:
         return 200, {"request": status.request_summary(row)}
 
 
-REQUEST_PATH = re.compile(r"^/requests/(\d{1,12})(/announced)?$")
+    def retry(self, conn, client, request_id):
+        """For a request its failed Compact versions left at available, once
+        a person has looked at why: queue them again. One since made by hand
+        isn't queued; when that leaves nothing pending, the request is ready,
+        which nothing else would notice (the watcher and the queue look only
+        at requests with work of theirs left)."""
+        if db.get_request(conn, request_id) is None:
+            raise HTTPError(404, f"no request {request_id}")
+        # Outside the transaction, like create: an ssh round trip.
+        files = {e["path"] for e in self.media_hil.library()
+                 if "target" not in e}
+        with db.transaction(conn):
+            row = db.get_request(conn, request_id)
+            if row["state"] != "available":
+                raise HTTPError(409, f"request {request_id} is "
+                                     f"{row['state']}, not available")
+            blockers = db.compact_blockers(conn, request_id, files)
+            failed = [j for j in blockers.values() if j["state"] == "failed"]
+            if not failed and blockers:
+                raise HTTPError(409, f"request {request_id} has no failed "
+                                     "Compact version to retry")
+            for job in failed:
+                db.add_compact_job(conn, request_id, source=job["source"],
+                                   dest=job["dest"])
+            db.set_fields(conn, request_id, reason=None)
+            db.log_event(conn, request_id, "compact_retried", client,
+                         dests=[j["dest"] for j in failed])
+            if not blockers:
+                db.transition(conn, request_id, "ready", client)
+            row = db.get_request(conn, request_id)
+        return 200, {"retried": [j["dest"] for j in failed],
+                     "request": self.status(conn, row)}
+
+
+REQUEST_PATH = re.compile(r"^/requests/(\d{1,12})(/announced|/retry)?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -398,9 +437,13 @@ class Handler(BaseHTTPRequestHandler):
             m = REQUEST_PATH.match(url.path)
             if m and not m.group(2) and method == "GET":
                 return service.get(conn, int(m.group(1)), query)
-            if m and m.group(2) and method == "POST":
+            if m and m.group(2) == "/announced" and method == "POST":
                 return service.announced(
                     conn, client, int(m.group(1)), self.body())
+            if m and m.group(2) == "/retry" and method == "POST":
+                if client != OPERATOR_CLIENT:
+                    raise HTTPError(403, f"only {OPERATOR_CLIENT} retries")
+                return service.retry(conn, client, int(m.group(1)))
             if url.path.startswith("/imports") and client != IMPORTS_CLIENT:
                 # Only Claude Code's client, on the host that runs the
                 # imports, reports or reads them; checked before the body
