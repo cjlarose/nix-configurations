@@ -2,7 +2,8 @@
 
 The download ETA is Transmission's own, read live. The Compact ETA is the
 request's place in the queue times a typical encode: the median of recent
-encodes, or DEFAULT_ENCODE_SECONDS before there are any. next_check_seconds
+ones for movies or for episodes, or DEFAULT_ENCODE_SECONDS before there are
+any. next_check_seconds
 is when a client following the request (Miffy's one-shot cron jobs) should
 look again.
 """
@@ -14,7 +15,9 @@ import time
 from . import db
 from .media_hil import MediaHilError
 
-DEFAULT_ENCODE_SECONDS = 3600
+# Fetch, encode and upload on the guest's 16 vCPUs, before there are any
+# of our own to go by.
+DEFAULT_ENCODE_SECONDS = {"Movies": 3600, "Shows": 1500}
 TORRENT_FIELDS = ("hashString", "name", "status", "percentDone", "eta",
                   "rateDownload", "error", "errorString")
 MIN_CHECK = 300
@@ -51,28 +54,36 @@ def request_summary(row):
     }
 
 
-def typical_encode_seconds(conn):
-    samples = db.recent_encode_seconds(conn)
-    return statistics.median(samples) if samples else DEFAULT_ENCODE_SECONDS
+def section(dest):
+    return "Movies" if dest.startswith("Movies/") else "Shows"
+
+
+def typical_encode_seconds(conn, sec):
+    samples = db.recent_encode_seconds(conn, sec)
+    return statistics.median(samples) if samples \
+        else DEFAULT_ENCODE_SECONDS[sec]
 
 
 def compact_queue(conn, now):
     """{job id: (position, seconds until done)} for pending jobs.
 
     Position 0 is the running encode. Its remaining time comes from its
-    progress when it has made some, else from the typical encode.
+    progress, measured from when the encode itself began (after the fetch),
+    when it has made some; else from the typical encode.
     """
-    typical = typical_encode_seconds(conn)
+    typicals = {sec: typical_encode_seconds(conn, sec)
+                for sec in DEFAULT_ENCODE_SECONDS}
     out = {}
     elapsed_total = 0
     for position, job in enumerate(db.pending_compact_jobs(conn)):
+        typical = typicals[section(job["dest"])]
         if job["state"] == "running" and job["started_at"] is not None:
-            elapsed = max(now - job["started_at"], 0)
             progress = job["progress"] or 0
-            if progress >= 0.02:
-                remaining = elapsed * (1 - progress) / progress
+            if progress >= 0.02 and job["encode_started_at"] is not None:
+                encoding = max(now - job["encode_started_at"], 0)
+                remaining = encoding * (1 - progress) / progress
             else:
-                remaining = max(typical - elapsed, 0)
+                remaining = max(typical - (now - job["started_at"]), 0)
         else:
             remaining = typical
         elapsed_total += remaining
@@ -129,7 +140,8 @@ def request_status(conn, media_hil, row, now=None):
     compact_eta = None
     for job in db.compact_jobs(conn, row["id"]):
         entry = {"id": job["id"], "dest": job["dest"], "state": job["state"],
-                 "progress": job["progress"], "error": job["error"]}
+                 "phase": job["phase"], "progress": job["progress"],
+                 "error": job["error"]}
         if job["id"] in queue:
             position, eta = queue[job["id"]]
             entry["position"] = position

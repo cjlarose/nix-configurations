@@ -6,13 +6,14 @@
   ];
 
   microvm.hypervisor = "qemu";
-  # The guest does the Compact encodes (libx264), so it gets half the host's 16
-  # threads. The host runs it in a low-weight slice (mediaops.slice, see
+  # The guest does the Compact encodes (libx264), so it gets all of the host's
+  # 16 threads: an encode takes about as long here as it did on the host. The
+  # host runs it in a low-weight slice (mediaops.slice, see
   # ns1010301/configuration.nix), so under contention a long encode yields to
   # interactive work and the other guests. 4 GiB covers a 1080p x264 encode and
   # the service; guest RAM is never returned to the host, which already commits
   # ~45 GiB of its 62 to the other guests.
-  microvm.vcpu = 8;
+  microvm.vcpu = 16;
   microvm.mem = 4096;
 
   microvm.interfaces = [{

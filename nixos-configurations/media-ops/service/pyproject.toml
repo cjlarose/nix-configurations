@@ -13,6 +13,8 @@ media-ops-api = "media_ops.api:main"
 media-ops-token = "media_ops.auth:main"
 media-ops-resolver = "media_ops.resolver:main"
 media-ops-watcher = "media_ops.watcher:main"
+media-ops-compact = "media_ops.compact:main"
+media-ops-encode = "media_ops.encode:main"
 
 [tool.setuptools]
 packages = ["media_ops"]

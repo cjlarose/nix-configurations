@@ -302,10 +302,10 @@ class TestStatus(TempDB):
         with db.transaction(self.conn):
             cur = self.conn.execute(
                 "INSERT INTO compact_jobs (request_id, source, dest, state,"
-                " progress, created_at, started_at, finished_at)"
-                " VALUES (?, 's', ?, ?, ?, 0, ?, ?)",
+                " progress, created_at, started_at, encode_started_at,"
+                " finished_at) VALUES (?, 's', ?, ?, ?, 0, ?, ?, ?)",
                 (rid, dest or f"d{time.time_ns()}", state, progress, started,
-                 started + 1800 if state == "done" else None))
+                 started, started + 1800 if state == "done" else None))
         return cur.lastrowid
 
     def test_compact_eta(self):
@@ -313,15 +313,22 @@ class TestStatus(TempDB):
         now = 10_000
         running = self.add_job(rid, "running", started=now - 600,
                                progress=0.5)
-        queued = self.add_job(rid, "queued")
+        queued = self.add_job(rid, "queued", dest="Movies/X (1)/X (1).mkv")
+        episode = self.add_job(rid, "queued", dest="Shows/Y (2)/Season 1/"
+                               "Y S01E01 - Compact.mkv")
         queue = status.compact_queue(self.conn, now)
         self.assertEqual(queue[running], (0, 600))
         self.assertEqual(queue[queued], (1, 600 + 3600))
+        self.assertEqual(queue[episode], (2, 600 + 3600 + 1500))
 
     def test_typical_from_history(self):
         rid = self.new(movie())
-        self.add_job(rid, "done", started=0)
-        self.assertEqual(status.typical_encode_seconds(self.conn), 1800)
+        self.add_job(rid, "done", started=0, dest="Movies/X (1)/X.mkv")
+        self.assertEqual(status.typical_encode_seconds(self.conn, "Movies"),
+                         1800)
+        # Episodes have their own history, none yet.
+        self.assertEqual(status.typical_encode_seconds(self.conn, "Shows"),
+                         status.DEFAULT_ENCODE_SECONDS["Shows"])
 
     def test_download_eta_and_next_check(self):
         rid = self.new(movie())

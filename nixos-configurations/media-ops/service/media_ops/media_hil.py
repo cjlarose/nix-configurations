@@ -23,19 +23,30 @@ class MediaHilError(Exception):
         return self.returncode == 2
 
 
+# A whole remux crossing the wire: 80 GB at a slow 40 Mbps is about 4.5 h.
+STREAM_TIMEOUT = 6 * 3600
+
+
 class MediaHil:
     def __init__(self, ssh=("ssh", "media-hil"), timeout=60):
         self.ssh = list(ssh)
         self.timeout = timeout
 
-    def run(self, *argv, stdin=b""):
+    def run(self, *argv, stdin=b"", stdout=subprocess.PIPE, timeout=None):
+        """Run a librarian verb; its output, unless stdout is a file.
+
+        stdin may be bytes or a file to stream from.
+        """
+        streamed = not isinstance(stdin, bytes)
         try:
             # ssh joins its arguments with spaces and the forced command
             # splits SSH_ORIGINAL_COMMAND with shlex, so a path with a space
             # arrives whole only if quoted here.
             proc = subprocess.run(
-                [*self.ssh, shlex.join(argv)], input=stdin,
-                capture_output=True, timeout=self.timeout)
+                [*self.ssh, shlex.join(argv)],
+                input=None if streamed else stdin,
+                stdin=stdin if streamed else None, stdout=stdout,
+                stderr=subprocess.PIPE, timeout=timeout or self.timeout)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise MediaHilError(f"{argv[0]}: {e}") from e
         if proc.returncode != 0:
@@ -89,3 +100,14 @@ class MediaHil:
     def refresh(self):
         """Start a Jellyfin library scan."""
         self.run("refresh")
+
+    def get(self, src, path):
+        """Copy a file under completed/ to the local path."""
+        with open(path, "wb") as f:
+            self.run("get", src, stdout=f, timeout=STREAM_TIMEOUT)
+
+    def put_file(self, dest, f, size, sha256):
+        """Upload an open file to dest in the library, which the librarian
+        only swaps in once its size and sha256 match."""
+        self.run("put", dest, str(size), sha256, stdin=f,
+                 timeout=STREAM_TIMEOUT)
