@@ -7,10 +7,11 @@
 #
 # Sessions are scoped to ONE project, pinned by a marker at $HOME. ai-memory
 # resolves a project from the session's cwd, and the MCP tools resolve an
-# omitted scope through an "active project" pointer. With no auth and no
-# session-aware bridge, as here, concurrent sessions share one such pointer;
-# one project means there is nothing for them to disagree about. See the
-# `marker.project` option for what that costs.
+# omitted scope through an "active project" pointer. The plain HTTP MCP
+# entries here forward no session id, so concurrent sessions of one identity
+# share one such pointer, with or without auth; one project means there is
+# nothing for them to disagree about. See the `marker.project` option for what
+# that costs.
 #
 # Split into its own file rather than folded into default.nix, like
 # git-conventions.nix and github-conventions.nix: it owns a systemd user
@@ -123,9 +124,9 @@ let
   # would resolve it again under an interactive shell's. Naming one path here
   # makes them agree by construction.
   #
-  # No --auth-token: the server is loopback-bound and tokenless here
-  # (see the service below). Adding auth means adding it on both sides at once,
-  # and the diff guard catches a payload that has it on only one.
+  # No --auth-token, with or without auth: the native hook reads the key from
+  # <dataDir>/auth-token by itself, so it never reaches the command line or a
+  # generated settings file (see the auth options).
   #
   # The binary is named by its store path. Upstream renders a bare `ai-memory`
   # for a binary in the Nix store, because a path baked into a settings file it
@@ -175,21 +176,72 @@ let
 
   # Claude Code's entry: `type = "http"`, the native remote-MCP shape. No
   # command, no args -- nothing is spawned.
-  claudeMcp = { type = "http"; url = mcpUrl; };
+  claudeMcpBase = { type = "http"; url = mcpUrl; };
 
   # opencode spells the same thing `remote`, and carries an explicit enabled
   # flag. Upstream emits all three keys; the diff guard holds us to that.
-  opencodeMcp = { type = "remote"; url = mcpUrl; enabled = true; };
+  opencodeMcpBase = { type = "remote"; url = mcpUrl; enabled = true; };
+
+  # With auth on, both entries send this machine's API key, read from
+  # <dataDir>/auth-token -- the same file the hooks read -- when the client
+  # connects. The key never enters the store or a generated config file.
+  #
+  # Upstream's own answer for an authenticated Claude Code is a stdio
+  # `ai-memory mcp-bridge` entry; a headersHelper keeps the plain HTTP entry
+  # and spawns nothing per session. The diff guard below therefore compares
+  # the base entries, which are exactly what upstream renders without a token.
+  authTokenFile = "${cfg.dataDir}/auth-token";
+
+  mcpHeadersHelper = pkgs.writeShellScript "ai-memory-mcp-headers" ''
+    token=$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg authTokenFile}) || exit 1
+    printf '{"Authorization":"Bearer %s"}' "$token"
+  '';
+
+  claudeMcp = claudeMcpBase
+    // lib.optionalAttrs cfg.auth.enable { headersHelper = "${mcpHeadersHelper}"; };
+
+  # opencode substitutes {file:...} when it loads its config. A missing file
+  # makes opencode reject its whole config and refuse to start, so the key
+  # must be in place before a generation with auth on is activated.
+  opencodeMcp = opencodeMcpBase
+    // lib.optionalAttrs cfg.auth.enable {
+      headers.Authorization = "Bearer {file:${authTokenFile}}";
+    };
 
   # What the renderer must agree with, in the shape each installer emits it.
   claudeExpected = pkgs.writeText "ai-memory-claude-hooks-expected.json"
     (builtins.toJSON { hooks = claudeHooks; });
 
   claudeMcpExpected = pkgs.writeText "ai-memory-claude-mcp-expected.json"
-    (builtins.toJSON { mcpServers.ai-memory = claudeMcp; });
+    (builtins.toJSON { mcpServers.ai-memory = claudeMcpBase; });
 
   opencodeMcpExpected = pkgs.writeText "ai-memory-opencode-mcp-expected.json"
-    (builtins.toJSON { mcp.ai-memory = opencodeMcp; });
+    (builtins.toJSON { mcp.ai-memory = opencodeMcpBase; });
+
+  # The Host header names the server accepts: upstream's default, plus any
+  # name a reverse proxy forwards. Replacing the default rather than extending
+  # it would lock out the local hooks, which dial 127.0.0.1.
+  allowedHosts = [ "localhost" "127.0.0.1" "::1" ] ++ cfg.allowedHosts;
+
+  rootTokenFile = "${cfg.dataDir}/auth-tokens/default";
+
+  # Fails the unit with a readable message instead of letting the server start
+  # tokenless or loop on a config error. The token and the pepper are created
+  # by hand, once -- see the auth options.
+  #
+  # A blank token is "auth off" to ai-memory, so a whitespace-only file must
+  # fail here too: with no users yet, the server would otherwise run tokenless
+  # behind the reverse proxy.
+  authPreflight = pkgs.writeShellScript "ai-memory-auth-preflight" ''
+    if ! ${pkgs.gnugrep}/bin/grep -q '[^[:space:]]' ${lib.escapeShellArg rootTokenFile} 2>/dev/null; then
+      echo "ai-memory: auth.enable is set but ${rootTokenFile} is missing or blank" >&2
+      exit 1
+    fi
+    if [ -z "''${AI_MEMORY_AUTH__TOKEN_PEPPER:-}" ]; then
+      echo "ai-memory: auth.enable is set but AI_MEMORY_AUTH__TOKEN_PEPPER is not in the environment (auth.environmentFile)" >&2
+      exit 1
+    fi
+  '';
 
   # Run upstream's own renderer in a sandbox and take what it produces.
   #
@@ -667,12 +719,11 @@ in
         same endpoint. Upstream's own default, restated here because it is
         baked into three generated artifacts, and all of them have to agree.
 
-        Loopback only. The daemon has no auth token in this configuration, so
-        the bind address IS the access control -- anything that can reach the
-        port can read every captured session and, with --enable-web, browse the
-        whole wiki. Changing this to a non-loopback address without also setting
-        AI_MEMORY_AUTH_TOKEN publishes the user's session history to the
-        network.
+        Loopback only: the daemon is never bound beyond this host, and other
+        machines reach it through a TLS reverse proxy (see allowedHosts and
+        auth). Without auth the bind address is the only access control --
+        anything that can reach the port can read every captured session and,
+        with --enable-web, browse the whole wiki.
       '';
     };
 
@@ -688,6 +739,20 @@ in
         string-munging the scheme off: the two are genuinely different values
         (one is a URL a client dials, one is a socket a server binds), and a
         regex between them would be a silent way to get a bind wrong.
+      '';
+    };
+
+    runServer = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Run the daemon on this host. False makes this host a client only: no
+        ai-memory service, wiki units or push timer, and the hooks and MCP
+        entries go to serverUrl on another host -- which must then be https
+        with auth.enable set, so a key crosses the network only inside TLS.
+
+        The client still needs <dataDir> for its hook spool and its API key
+        (see auth.enable).
       '';
     };
 
@@ -720,12 +785,13 @@ in
         what a plain `ls` shows.
 
         This flag is NOT the boundary of the unauthenticated surface, and
-        turning it off does not make the daemon read-only. With no auth token,
+        turning it off does not make the daemon read-only. Without auth,
         /admin/* answers unauthenticated whether or not it is set, and the MCP
         tool surface handed to every agent includes memory_delete_page,
         memory_forget_sweep and memory_consolidate. Any local process can read,
         write and delete. Loopback is doing all the work -- see serverUrl and
-        bind, which are asserted together for that reason.
+        bind, which are asserted together for that reason. With auth, the web
+        UI needs a login.
 
         Deletions are recoverable in the ordinary case: they land as commits on
         the wiki branch like anything else.
@@ -752,6 +818,105 @@ in
         Turning it off stops the harvest and the injection but deletes
         nothing: remove existing entries with `ai-memory profile forget`.
       '';
+    };
+
+    allowedHosts = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "ai-memory.example.ts.net" ];
+      description = ''
+        Host header names the server accepts beyond upstream's loopback
+        defaults (localhost, 127.0.0.1, ::1), which are always kept. The
+        server refuses any other Host with 403 as a DNS-rebinding defence, so a
+        reverse proxy that forwards its public name needs that name here.
+      '';
+    };
+
+    auth = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Require a bearer token on every HTTP route, and send one from this
+          host's hooks and MCP entries.
+
+          Server side, the daemon reads its root token from
+          <dataDir>/auth-tokens/default and the API-key pepper from
+          auth.environmentFile. Both are created by hand, once, and never
+          enter the store:
+
+              umask 077; mkdir -p <dataDir>/auth-tokens
+              head -c 32 /dev/urandom | base64 | tr -d '\n=/+' > <dataDir>/auth-tokens/default
+              # and in auth.environmentFile:
+              AI_MEMORY_AUTH__TOKEN_PEPPER=<another random value>
+
+          The pepper must never change once a key exists: every key's hash
+          depends on it. The first user must then be a root human
+          (`ai-memory user add-human --role root`); with only non-root humans
+          the server refuses to start. Each machine gets its own key,
+          `ai-memory api-key add --username <user> --label <host>`.
+
+          Client side, with or without a server here, the key lives in
+          <dataDir>/auth-token (mode 600). The native hooks read it there and
+          the MCP entries read it when they connect. The opencode plugin looks
+          in $AI_MEMORY_DATA_DIR or upstream's default data dir instead, so it
+          finds the key only while dataDir is left at its default.
+          Create it before activating: opencode refuses to start when its
+          config names a file that does not exist.
+
+          Do not run `ai-memory auth enable` on a host this module manages: it
+          rewrites Claude Code's MCP entry and gives the hooks the root token.
+
+          Turning auth on makes the server multi-user: /admin and a few MCP
+          tools (memory_forget_sweep, memory_restore_page) need the root token,
+          and new sessions and handoffs record their owner. The CLI on the
+          server host finds the root token in auth-tokens/ by itself.
+        '';
+      };
+
+      environmentFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "/home/you/.config/ai-memory/env";
+        description = ''
+          systemd EnvironmentFile holding `AI_MEMORY_AUTH__TOKEN_PEPPER`.
+          ai-memory has no file form of the pepper, so it arrives through the
+          environment. May be the same file as llm.environmentFile.
+        '';
+      };
+
+      rootUsername = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = ''
+          AI_MEMORY_AUTH__ROOT_USERNAME -- the name writes made with the root
+          token are attributed to. Use the root human's username, so the root
+          token and that user's API keys attribute alike.
+        '';
+      };
+
+      trustedProxyCidrs = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "127.0.0.1/32" "::1/128" ];
+        description = ''
+          AI_MEMORY_AUTH__TRUSTED_PROXY_CIDRS -- peers whose X-Forwarded-For
+          ai-memory believes, for the web login rate limit only. Behind a
+          reverse proxy every request arrives from the proxy's address, so
+          without this all clients share one login budget and any of them can
+          exhaust it for the rest.
+        '';
+      };
+
+      secureCookie = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          AI_MEMORY_AUTH__SECURE_COOKIE -- mark the web login cookie Secure.
+          Required when the web UI is reached through an HTTPS reverse proxy;
+          a browser on plain http would then never send it back.
+        '';
+      };
     };
 
     workspace = lib.mkOption {
@@ -816,17 +981,18 @@ in
           The pin is what makes the MCP surface safe to enable here. The server
           keeps a "currently active project" pointer that MCP tools consult when
           a call omits workspace/project. Its default `per_actor` auto_scope
-          mode keys that pointer by caller identity and session id, but an
-          anonymous caller with no session id -- this module's tokenless HTTP
-          MCP entry -- falls back to ONE process-wide slot. Upstream documents the
+          mode keys that pointer by caller identity and session id, but this
+          module's plain HTTP MCP entry forwards no session id, so every session
+          of one identity (anonymous without auth, the one API user with it)
+          shares ONE slot. Upstream documents the
           consequence plainly: it "collapses parallel sessions ... a hook firing
           from ~/repo-A overwrites the slot that a concurrent memory_query (with
           no explicit project) in ~/repo-B was about to read" (docs/auto-scope.md).
           Running several agents at once across different task dirs -- the normal
           case here -- would therefore let one agent's unscoped write land in
           another's project. With one project there is no other project to
-          resolve to, so the whole class is gone by construction, and neither
-          auth nor an `install-mcp --session-aware` stdio bridge is needed.
+          resolve to, so the whole class is gone by construction, and no
+          `install-mcp --session-aware` stdio bridge is needed.
 
           What the pin does NOT cost: automatic session-resume. SessionEnd
           handoffs are selected by cwd PATH BOUNDARY, not by project
@@ -1172,7 +1338,7 @@ in
       # in the systemd-journal group, which cjlarose is not (users + wheel
       # only). The daemon also keeps its own log under <dataDir>/logs/, which
       # needs no privileges at all and is usually the easier read.
-      systemd.user.services.ai-memory = {
+      systemd.user.services.ai-memory = lib.mkIf cfg.runServer {
         Unit = {
           Description = "ai-memory session-memory server (loopback, zero-LLM)";
           Documentation = "https://github.com/akitaonrails/ai-memory";
@@ -1187,9 +1353,9 @@ in
         };
         Service = {
           Type = "simple";
-          # --bind restated rather than left to the config default: loopback is
-          # the ONLY access control here (no auth token), so it should not be
-          # possible for a changed default to widen it silently.
+          # --bind restated rather than left to the config default: it should
+          # not be possible for a changed default to widen it silently. Without
+          # auth, loopback is the only access control.
           ExecStart = lib.concatStringsSep " " ([
             "${cfg.package}/bin/ai-memory"
             "--data-dir ${cfg.dataDir}"
@@ -1220,11 +1386,25 @@ in
               "AI_MEMORY_CONSOLIDATE_ON_SESSION_END=true"
             # Explicit either way: upstream's default is `auto`, which means on
             # for a single operator.
-            ++ [ "AI_MEMORY_PROFILE__ENABLED=${lib.boolToString cfg.enableProfile}" ];
+            ++ [ "AI_MEMORY_PROFILE__ENABLED=${lib.boolToString cfg.enableProfile}" ]
+            ++ lib.optional (cfg.allowedHosts != [ ])
+              "AI_MEMORY_ALLOWED_HOSTS=${lib.concatStringsSep "," allowedHosts}"
+            ++ lib.optionals cfg.auth.enable ([
+              "AI_MEMORY_AUTH__BEARER_TOKEN_FILE=${rootTokenFile}"
+            ]
+            ++ lib.optional (cfg.auth.rootUsername != null)
+              "AI_MEMORY_AUTH__ROOT_USERNAME=${cfg.auth.rootUsername}"
+            ++ lib.optional cfg.auth.secureCookie
+              "AI_MEMORY_AUTH__SECURE_COOKIE=true"
+            ++ lib.optional (cfg.auth.trustedProxyCidrs != [ ])
+              "AI_MEMORY_AUTH__TRUSTED_PROXY_CIDRS=${lib.concatStringsSep "," cfg.auth.trustedProxyCidrs}");
           # No leading `-`: fail loudly rather than run credential-less. See
           # the environmentFile option.
-          EnvironmentFile = lib.optional (cfg.llm.environmentFile != null)
-            cfg.llm.environmentFile;
+          EnvironmentFile = lib.unique (
+            lib.optional (cfg.llm.environmentFile != null) cfg.llm.environmentFile
+            ++ lib.optional (cfg.auth.enable && cfg.auth.environmentFile != null)
+              cfg.auth.environmentFile);
+          ExecStartPre = lib.optional cfg.auth.enable "${authPreflight}";
           Restart = "on-failure";
           RestartSec = "5s";
           # Upstream's own unit sets both. Cheap, and this process reads a git
@@ -1237,7 +1417,7 @@ in
     })
 
     # --- wiki as a plain clone -----------------------------------------------
-    (lib.mkIf (enabled && wikiCloneWanted) {
+    (lib.mkIf (enabled && cfg.runServer && wikiCloneWanted) {
       systemd.user.services.ai-memory-wiki-clone = {
         Unit = {
           Description = "Check ai-memory's wiki is the expected git clone";
@@ -1255,7 +1435,7 @@ in
     })
 
     # --- wiki as a linked worktree of an orphan branch -----------------------
-    (lib.mkIf (enabled && wikiWorktreeWanted) {
+    (lib.mkIf (enabled && cfg.runServer && wikiWorktreeWanted) {
       systemd.user.services.ai-memory-wiki-worktree = {
         Unit = {
           Description = "Attach ai-memory's wiki to an orphan branch worktree";
@@ -1273,7 +1453,7 @@ in
     })
 
     # --- nightly push --------------------------------------------------------
-    (lib.mkIf (enabled && wikiSetupUnit != null
+    (lib.mkIf (enabled && cfg.runServer && wikiSetupUnit != null
       && cfg.autoPush.enable && cfg.autoPush.sshKey != null) {
       systemd.user.services.ai-memory-push = {
         Unit = {
@@ -1459,8 +1639,9 @@ in
           # to prevent.
           #
           # The bind test is on the host part only: a bare port, or an address
-          # that is not loopback, both fail.
-          assertion = !cfg.enable
+          # that is not loopback, both fail. A client-only host binds nothing;
+          # the next assertion covers it.
+          assertion = !cfg.enable || !cfg.runServer
             || ((lib.hasPrefix "http://127.0.0.1:" cfg.serverUrl
                  || lib.hasPrefix "http://localhost:" cfg.serverUrl
                  || lib.hasPrefix "http://[::1]:" cfg.serverUrl)
@@ -1469,15 +1650,47 @@ in
                     || lib.hasPrefix "[::1]:" cfg.bind));
           message = ''
             cjlarose.llmAgents.aiMemory.serverUrl and .bind must BOTH be
-            loopback. This configuration runs the daemon with no auth token, so
-            the bind address is the only thing keeping captured sessions and the
-            whole wiki off the network -- and the unauthenticated surface is
-            wider than the web UI: /admin/* answers without a token regardless
-            of enableWeb, and the MCP tools include memory_delete_page and
+            loopback on a host that runs the daemon. Without auth the bind
+            address is the only thing keeping captured sessions and the whole
+            wiki off the network -- and the unauthenticated surface is wider
+            than the web UI: /admin/* answers without a token regardless of
+            enableWeb, and the MCP tools include memory_delete_page and
             memory_forget_sweep.
 
-            Set AI_MEMORY_AUTH_TOKEN and front it with TLS before relaxing
-            either.
+            To share the server, keep it on loopback, set auth.enable, and
+            front it with a TLS reverse proxy named in allowedHosts.
+          '';
+        }
+        {
+          # A client sends its API key on every hook and MCP call; over plain
+          # http to another host that key, and every captured prompt, would
+          # cross the network in the clear.
+          assertion = !cfg.enable || cfg.runServer
+            || (cfg.auth.enable && lib.hasPrefix "https://" cfg.serverUrl);
+          message = ''
+            cjlarose.llmAgents.aiMemory.runServer is false, so serverUrl names
+            another host's server. It must be https:// and auth.enable must be
+            set.
+          '';
+        }
+        {
+          # The preflight would catch it too, but only at start, and then the
+          # unit restarts every five seconds.
+          assertion = !cfg.enable || !cfg.runServer || !cfg.auth.enable
+            || cfg.auth.environmentFile != null;
+          message = ''
+            cjlarose.llmAgents.aiMemory.auth.enable is set on a host that runs
+            the daemon, but auth.environmentFile is unset. The API-key pepper
+            (AI_MEMORY_AUTH__TOKEN_PEPPER) can only arrive through it.
+          '';
+        }
+        {
+          assertion = !cfg.enable || cfg.runServer
+            || !(cfg.wikiClone.enable || cfg.wikiWorktree.enable || cfg.autoPush.enable);
+          message = ''
+            cjlarose.llmAgents.aiMemory.runServer is false, but wikiClone,
+            wikiWorktree or autoPush is enabled. Those belong to the host that
+            runs the daemon.
           '';
         }
       ];
