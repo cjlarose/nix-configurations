@@ -1,6 +1,60 @@
 { pkgs, config, lib, sharedOverlays, stateVersion, system, additionalPackages, home-manager, ... }:
 
 let
+  # #media-requests (CJL-96): Miffy takes requests for movies and shows there
+  # and files them with media-ops, then announces them when they're ready.
+  mediaRequestsChannel = "1588776159758389299";
+
+  # Miffy's client for the media-ops API. On the agent's PATH (the hermes
+  # user's packages, below), so the skill calls it by name; the terminal has
+  # no python3. The channel is built in: it's the only one the watcher serves,
+  # and the agent never sees a Discord channel id (that needs the discord
+  # toolset, which is off).
+  mediaRequest = pkgs.writers.writePython3Bin "media-request" {
+    flakeIgnore = [ "E501" ];
+  } (builtins.replaceStrings [ "@channel@" ] [ mediaRequestsChannel ]
+    (builtins.readFile ./media-request.py));
+
+  # The watcher's pre-check. It runs every few minutes and wakes the agent only
+  # when a request from the channel has finished and hasn't been announced, so
+  # a quiet tick costs no model call. A cron-spawned agent can't schedule cron
+  # jobs (hermes disables the cronjob toolset there), so this one watcher
+  # replaces per-request follow-ups. It never fails: a failed pre-check wakes
+  # the agent to post the error, every tick. So when media-ops can't be asked
+  # it stays asleep, and says why in the journal (hermes keeps none of a
+  # sleeping pre-check's output): `journalctl -t media-requests-precheck`.
+  mediaRequestsPrecheck = pkgs.writeText "media-requests-precheck.py" ''
+    import json
+    import subprocess
+    import syslog
+
+    SLEEP = json.dumps({"wakeAgent": False})
+    try:
+        r = subprocess.run(
+            ["${mediaRequest}/bin/media-request", "pending"],
+            capture_output=True, text=True, timeout=90)
+        if r.returncode == 0:
+            requests, why = json.loads(r.stdout)["requests"], None
+        else:
+            requests, why = None, (r.stderr or r.stdout).strip()[-500:]
+    except Exception as e:
+        requests, why = None, repr(e)
+    if requests is None:
+        why = f"media-ops can't be asked; staying asleep: {why}"
+        try:
+            syslog.openlog("media-requests-precheck")
+            syslog.syslog(syslog.LOG_WARNING, why)
+        except Exception:
+            pass
+        print(why)
+        print(SLEEP)
+    elif not requests:
+        print(SLEEP)
+    else:
+        print("Finished #media-requests requests to announce:")
+        print(json.dumps(requests, indent=1))
+  '';
+
   # Hermes config rendered to config.yaml. Defined here so the same value feeds
   # both `services.hermes-agent.settings` and the ExecStartPre that re-materializes
   # config.yaml at service start (see the systemd block below for why).
@@ -20,6 +74,19 @@ let
     # bot *acts for* is gated by the .env allowlist (DISCORD_ALLOWED_USERS/ROLES),
     # not by whether it was mentioned; this only changes what triggers a reply.
     discord.require_mention = false;
+    discord.channel_prompts.${mediaRequestsChannel} = ''
+      This is #media-requests. People ask here for movies and TV shows to be
+      added to Jellyfin, and ask whether the library has something. Use the
+      media-requests skill for all of it. Announce a request only once it is
+      ready, never while it is available: that means only the Original is
+      there, and the requester waits for the streaming (Compact) version.
+    '';
+    # The media-requests skill, from the Nix store. Read-only, so hermes's
+    # self-improvement can't rewrite its rules (a skill_manage edit fails).
+    # `create` refuses a second skill by the same name, though a hand-made
+    # directory with that name in its frontmatter would get past it; the
+    # skill tells the agent not to.
+    skills.external_dirs = [ "${./skills}" ];
   };
   hermesConfigYaml = (pkgs.formats.yaml { }).generate "hermes-config.yaml" hermesSettings;
 
@@ -302,6 +369,10 @@ in
   # auto-allocation range; verify it's free with `getent passwd 994` on the guest
   # if unsure.
   users.users.hermes.uid = 994;
+  # The agent's terminal takes its PATH from a login shell, which /etc/profile
+  # resets to the system and per-user profiles, so the service's PATH
+  # (extraPackages) doesn't reach it. The hermes user's profile does.
+  users.users.hermes.packages = [ mediaRequest ];
   users.groups.hermes.gid = 994;
 
   # The module merges `environmentFiles` and `settings` into $HERMES_HOME/.env
@@ -323,6 +394,12 @@ in
       # root-only /persistence/secrets/hermes.env that hermes can't touch.
       "+${pkgs.coreutils}/bin/install -D -o root -g hermes -m 0640 /persistence/secrets/hermes.env /var/lib/hermes/.hermes/.env"
       "+${pkgs.coreutils}/bin/install -D -o hermes -g hermes -m 0600 ${hermesConfigYaml} /var/lib/hermes/.hermes/config.yaml"
+      # Cron pre-checks must live in ~/.hermes/scripts (a symlink out is
+      # refused), so the watcher's is copied there, fresh each start, over
+      # anything the agent made of it. As hermes, not root: the agent owns
+      # ~/.hermes, and a root install would follow whatever it links there.
+      "${pkgs.coreutils}/bin/install -d -m 0770 /var/lib/hermes/.hermes/scripts"
+      "${pkgs.coreutils}/bin/install -m 0444 ${mediaRequestsPrecheck} /var/lib/hermes/.hermes/scripts/media-requests-precheck.py"
       # Fail-closed allowlist check — runs as hermes (owns the 0600 .env),
       # after the install above, no `-` prefix so an empty allowlist is fatal.
       "${hermesEnvGuard}"
