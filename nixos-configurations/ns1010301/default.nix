@@ -278,8 +278,9 @@
         # the marker below only makes sense where the ~/repos + ~/workspaces
         # layout above exists.
         #
-        # Nearly everything stays at the module's defaults: loopback bind, no
-        # auth token, and upstream's own ~/.local/share/ai-memory data dir.
+        # Nearly everything stays at the module's defaults: loopback bind and
+        # upstream's own ~/.local/share/ai-memory data dir. Auth is on, because
+        # the server is shared over the tailnet (see allowedHosts below).
         #
         # The one deliberate departure is the port. ai-memory's upstream default
         # bind is 127.0.0.1:49374 -- which is 0xC0DE -- and opencode2 (installed
@@ -375,6 +376,23 @@
             provider = "anthropic";
             model = "claude-haiku-4-5-20251001";
             environmentFile = "/home/cjlarose/.config/ai-memory/env";
+          };
+
+          # Shared over the tailnet through the TLS nginx vhost
+          # ai-memory.ns1010301.cjlarose.dev (configuration.nix); the daemon
+          # itself stays on loopback. Every client, this host's own hooks and
+          # MCP entries included, authenticates with its own API key for the
+          # root human cjlarose. The root token, the pepper (in the env file
+          # above) and the keys are all created by hand; see auth.enable.
+          allowedHosts = [ "ai-memory.ns1010301.cjlarose.dev" ];
+          auth = {
+            enable = true;
+            environmentFile = "/home/cjlarose/.config/ai-memory/env";
+            rootUsername = "cjlarose";
+            # The web UI is reached through nginx over https, and nginx is the
+            # peer for every proxied request.
+            secureCookie = true;
+            trustedProxyCidrs = [ "127.0.0.1/32" "::1/128" ];
           };
         };
       };
