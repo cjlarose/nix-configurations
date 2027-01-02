@@ -1,13 +1,23 @@
 ---
 name: managing-transmission
-description: Use when adding a .torrent to the Transmission daemon on media-hil, checking free space for a download, checking whether a download has finished or why it is stuck, waiting for one to complete, seeding a torrent whose data is already on disk (re-seeding from an old server), or finding where a finished download lives on disk. Drives Transmission's RPC from ns1010301 with the transmission-rpc helper, and maps container paths to media-hil's paths. Triggers on "add this torrent", "is it done downloading", "how's the download", "monitor the download", "what's in Transmission", "re-seed", "seed the old downloads".
+description: Use when adding a .torrent to the Transmission daemon on media-hil by hand, checking free space for a download, checking whether a download has finished or why it is stuck (for a media-ops request, media-request status first), waiting for one to complete, seeding a torrent whose data is already on disk (re-seeding from an old server), or finding where a finished download lives on disk. Drives Transmission's RPC from ns1010301 with the transmission-rpc helper, and maps container paths to media-hil's paths. Triggers on "add this torrent", "is it done downloading", "how's the download", "monitor the download", "what's in Transmission", "re-seed", "seed the old downloads".
 ---
 
 # managing-transmission
 
 Transmission runs in the `transmission-openvpn` container (`haugene/transmission-openvpn`, PIA) on **media-hil**, the Kimsufi storage server in OVH Hillsboro that also runs Jellyfin. Its RPC listens only on media-hil's loopback. The **`transmission-rpc`** helper on ns1010301 reaches it over `ssh media-hil` (an alias with a pinned host key).
 
-It sits in the middle of the media pipeline: **searching-hd-torrents** fetches a `.torrent` → this skill adds it and waits → **adding-media-to-jellyfin** puts it in Jellyfin.
+It sits in the middle of the hand-driven media pipeline: **searching-hd-torrents** fetches a `.torrent` → this skill adds it and waits → **adding-media-to-jellyfin** puts it in Jellyfin.
+
+## A download media-ops is handling
+
+Most downloads come from **media-ops** requests (`media-request`, see searching-hd-torrents), and the service adds, follows and links those itself. For one of them, ask it rather than Transmission:
+
+```sh
+media-request status <id>    # torrents[]: percent_done, rate_download, eta_seconds, error
+```
+
+Don't add, start, verify or wait on its torrents by hand; it owns them. The commands below are for torrents you add yourself, for re-seeding data already on disk, for free space and the file paths, and for troubleshooting a torrent of either kind. The "never remove" rules apply to every torrent, the service's included.
 
 ## Commands
 

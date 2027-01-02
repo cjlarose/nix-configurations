@@ -10,10 +10,10 @@ let
   # no python3. The channel is built in: it's the only one the watcher serves,
   # and the agent never sees a Discord channel id (that needs the discord
   # toolset, which is off).
-  mediaRequest = pkgs.writers.writePython3Bin "media-request" {
-    flakeIgnore = [ "E501" ];
-  } (builtins.replaceStrings [ "@channel@" ] [ mediaRequestsChannel ]
-    (builtins.readFile ./media-request.py));
+  mediaRequest = import ../media-ops/client {
+    inherit pkgs;
+    channel = mediaRequestsChannel;
+  };
 
   # The watcher's pre-check. It runs every few minutes and wakes the agent only
   # when a request from the channel has finished and hasn't been announced, so

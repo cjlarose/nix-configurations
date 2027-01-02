@@ -1,19 +1,31 @@
-"""media-request: Miffy's client for the media-ops request API (CJL-96).
+"""media-request: a client for the media-ops request API.
+
+Two builds of this file, told apart by what is filled in when it is
+packaged (media-ops/client/default.nix):
+
+- Miffy's, on hermes (CJL-96), has the #media-requests channel built in.
+  Everything it files and lists belongs to that channel, which the agent
+  never sees an id for, and it announces with `pending` and `announced`.
+  Its token is MEDIA_OPS_TOKEN in $HERMES_HOME/.env (~/.hermes/.env),
+  which the agent's terminal can read but does not inherit.
+- Claude Code's, on ns1010301 (CJL-95), has no channel: it files
+  requests for Christopher and lists everyone's. Its token is the
+  claude-code client's, in ~/.config/media-ops/token. It can retry a
+  failed Compact, which only that client may do.
 
     media-request library [--q WORDS] [--year YYYY] [--kind movie|show]
     media-request request --kind movie|season|episode --title T --year YYYY
                           [--imdb-id tt…] [--season N] [--episode N]
-                          --requester NAME [--force]
-    media-request list [--requester NAME] [--all]
+                          [--requester KEY] [--force]
+    media-request list [--requester KEY] [--all]
     media-request status ID [--events]
-    media-request pending
-    media-request announced ID STATE
+    media-request pending                    # Miffy's
+    media-request announced ID STATE         # Miffy's
+    media-request retry ID                   # Claude Code's
 
-Prints the API's JSON. Requests are filed from #media-requests and listed
-from it; the channel's id is filled in when this is packaged, since the
-agent never sees it. The token is MEDIA_OPS_TOKEN, from
-the environment or else from $HERMES_HOME/.env (~/.hermes/.env), which the
-agent's terminal can read but does not inherit.
+Prints the API's JSON, and exits 1 on an HTTP error or when the service
+can't be reached. MEDIA_OPS_TOKEN in the environment overrides either
+token file.
 """
 
 import argparse
@@ -26,7 +38,10 @@ import urllib.parse
 import urllib.request
 
 API = os.environ.get("MEDIA_OPS_API", "http://10.0.0.7:8470")
+# Filled in when packaged; empty in the host's build.
 CHANNEL = "@channel@"
+TOKEN_FILE = os.path.expanduser("@tokenFile@")
+REQUESTER = "@requester@"
 ENV_FILE = os.path.join(
     os.path.expanduser(os.environ.get("HERMES_HOME", "~/.hermes")), ".env")
 # The states Miffy announces. available is not one: it is only the
@@ -38,6 +53,15 @@ LIVE = ("held", "queued", "downloading", "available")
 def token():
     value = os.environ.get("MEDIA_OPS_TOKEN")
     if value:
+        return value
+    if TOKEN_FILE:
+        try:
+            with open(TOKEN_FILE) as f:
+                value = f.read().strip()
+        except OSError as e:
+            sys.exit(f"can't read {TOKEN_FILE}: {e}")
+        if not value:
+            sys.exit(f"{TOKEN_FILE} is empty")
         return value
     try:
         with open(ENV_FILE) as f:
@@ -77,6 +101,8 @@ def call(method, path, query=None, body=None):
 
 
 def from_channel(requests):
+    if not CHANNEL:
+        return requests
     # Every client: the resolver splits episodes off a season request under
     # its own name, with the season's requester and origin.
     return [r for r in requests
@@ -114,7 +140,8 @@ def main(argv=None):
     s.add_argument("--imdb-id")
     s.add_argument("--season", type=int)
     s.add_argument("--episode", type=int)
-    s.add_argument("--requester", required=True)
+    s.add_argument("--requester", required=not REQUESTER,
+                   default=REQUESTER or None)
     s.add_argument("--force", action="store_true")
 
     s = sub.add_parser("list")
@@ -126,13 +153,17 @@ def main(argv=None):
     s.add_argument("id", type=int)
     s.add_argument("--events", action="store_true")
 
-    sub.add_parser("pending")
-
-    s = sub.add_parser("announced")
-    s.add_argument("id", type=int)
-    # Never available: only the Original is there, and it can stream
-    # poorly from home, so nobody is told about it.
-    s.add_argument("state", choices=FINISHED)
+    if CHANNEL:
+        sub.add_parser("pending")
+        s = sub.add_parser("announced")
+        s.add_argument("id", type=int)
+        # Never available: only the Original is there, and it can stream
+        # poorly from home, so nobody is told about it.
+        s.add_argument("state", choices=FINISHED)
+    else:
+        s = sub.add_parser("retry", help="queue an available request's "
+                                         "failed Compact versions again")
+        s.add_argument("id", type=int)
 
     a = p.parse_args(argv)
     if a.cmd == "library":
@@ -140,8 +171,9 @@ def main(argv=None):
                          {"q": a.q, "year": a.year, "kind": a.kind})
     elif a.cmd == "request":
         body = {"kind": a.kind, "title": a.title, "year": a.year,
-                "requester": a.requester,
-                "origin": {"platform": "discord", "channel_id": CHANNEL}}
+                "requester": a.requester}
+        if CHANNEL:
+            body["origin"] = {"platform": "discord", "channel_id": CHANNEL}
         for key, value in (("imdb_id", a.imdb_id), ("season", a.season),
                            ("episode", a.episode)):
             if value is not None:
@@ -156,9 +188,11 @@ def main(argv=None):
                          {"events": "1" if a.events else None})
     elif a.cmd == "pending":
         code, out = listed(FINISHED, unannounced=True)
-    else:
+    elif a.cmd == "announced":
         code, out = call("POST", f"/requests/{a.id}/announced",
                          body={"state": a.state})
+    else:
+        code, out = call("POST", f"/requests/{a.id}/retry")
     json.dump(out, sys.stdout, indent=1)
     sys.stdout.write("\n")
     if code is None or code >= 400:
