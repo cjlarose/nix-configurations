@@ -29,7 +29,8 @@
       # path). lavish now binds loopback (127.0.0.1:4387) and is fronted by the
       # TLS-terminating nginx vhost lavish.ns1010301.cjlarose.dev below, so what
       # we open on the tailnet is 443, not 4387 -- the proxy hop to lavish is
-      # loopback-internal. Same tailscale-only trade as mosh below.
+      # loopback-internal. Same tailscale-only trade as mosh below. The
+      # ai-memory vhost shares this port.
       interfaces."tailscale0".allowedTCPPorts = [ 443 ];
       # mosh sessions, reachable over tailscale only (never the public path).
       # programs.mosh.openFirewall is disabled below so the range isn't opened
@@ -173,6 +174,14 @@
       dnsAuthoritativePropagationCheck = false;
       environmentFile = "/persistence/secrets/digitalocean.secret";
     };
+    # Same DNS-01 setup, for the tailnet-only ai-memory name.
+    certs."ai-memory.ns1010301.cjlarose.dev" = {
+      domain = "ai-memory.ns1010301.cjlarose.dev";
+      dnsProvider = "digitalocean";
+      dnsResolver = "1.1.1.1:53";
+      dnsAuthoritativePropagationCheck = false;
+      environmentFile = "/persistence/secrets/digitalocean.secret";
+    };
   };
 
   services.nginx = {
@@ -208,6 +217,38 @@
           '';
         };
       };
+
+      # TLS front for the ai-memory server, so other tailnet machines' agents
+      # share its memory. Same shape as lavish: tailnet IP only, DNS-01 cert,
+      # proxied to the loopback daemon (cjlarose's home-manager service, port
+      # 49380 -- see default.nix). No basic auth: ai-memory requires its own
+      # bearer token on every route, and the hooks and MCP clients send one.
+      # The Host header is forwarded as-is, and ai-memory allowlists this name.
+      # client_max_body_size matches ai-memory's 10 MB limit for hooks and MCP,
+      # so a large payload gets ai-memory's answer rather than nginx's 413
+      # (only the admin profile import allows more). The read timeout is
+      # lavish's, so an idle MCP stream is not cut every few minutes.
+      "ai-memory.ns1010301.cjlarose.dev" = {
+        listenAddresses = [ "100.68.229.121" ];
+        enableACME = true;
+        acmeRoot = null; # DNS-01: no HTTP webroot challenge directory
+        forceSSL = true;
+        locations."/" = {
+          proxyPass = "http://127.0.0.1:49380";
+          extraConfig = ''
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+            proxy_cache off;
+            proxy_read_timeout 3600s;
+            client_max_body_size 10m;
+          '';
+        };
+      };
     };
   };
 
@@ -222,6 +263,7 @@
     unitConfig.RequiresMountsFor = [ "/var/lib/acme" ];
   };
   systemd.services."acme-lavish.ns1010301.cjlarose.dev".unitConfig.RequiresMountsFor = [ "/var/lib/acme" ];
+  systemd.services."acme-ai-memory.ns1010301.cjlarose.dev".unitConfig.RequiresMountsFor = [ "/var/lib/acme" ];
 
   fileSystems."/var/lib/microvms/pt-docker-cjlarose/acme" = {
     device = "tank/microvms/pt-docker-cjlarose/acme";
