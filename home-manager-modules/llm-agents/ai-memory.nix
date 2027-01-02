@@ -1046,8 +1046,10 @@ in
 
         The clone is made by hand, once per machine
         (`git clone --branch <branch> <url> <dataDir>/wiki`). A oneshot unit
-        the daemon `Requires` and runs `After` checks it before every start --
-        right origin, right branch checked out -- and refuses otherwise, so the
+        the daemon `Requires` and runs `After` checks it before the daemon
+        first starts in a user-manager session, and again whenever a deploy
+        changes the check -- right origin, right branch checked out -- and
+        refuses otherwise, so the
         daemon never starts against a missing wiki and git-inits its own
       '';
 
@@ -1424,6 +1426,14 @@ in
           # RemainAfterExit + this ordering means it runs once per boot before
           # the daemon.
           Before = [ "ai-memory.service" ];
+          # The daemon and the push Require this unit, so stopping it stops
+          # them too. sd-switch stop-starts a changed active unit by default,
+          # and starting this one again does not bring the daemon back: a
+          # deploy that changed only this unit would leave ai-memory down, as
+          # reproduced with throwaway units for CJL-109. A restart is passed on
+          # to the units that Require it, so the daemon comes back, and a new
+          # check that fails stops it and fails the switch loudly.
+          X-SwitchMethod = "restart";
         };
         Service = {
           Type = "oneshot";
@@ -1442,6 +1452,9 @@ in
           # RemainAfterExit + this ordering means it runs once per boot before
           # the daemon, and is a no-op on every run after the first.
           Before = [ "ai-memory.service" ];
+          # Same reason as ai-memory-wiki-clone: the daemon and the push
+          # Require this unit, and a stop-start of it would leave them down.
+          X-SwitchMethod = "restart";
         };
         Service = {
           Type = "oneshot";
