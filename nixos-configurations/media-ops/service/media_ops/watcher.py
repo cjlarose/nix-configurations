@@ -133,10 +133,7 @@ def bitrate(info):
         return None
 
 
-def compact_for(original):
-    """The Compact version's path beside an "- Original" link."""
-    stem = posixpath.splitext(original)[0]
-    return stem.removesuffix(" - Original") + " - Compact.mkv"
+compact_for = db.compact_path
 
 
 def complete(info):
@@ -297,10 +294,12 @@ class Watcher:
             # season's first episodes show up while the rest download.
             if linked or finished:
                 self.media_hil.refresh()
+            if finished and library is None:
+                library = Library(self.media_hil.library())
         except MediaHilError as e:
             raise Unreachable(e) from e
         for request_id in finished:
-            self.finish(request_id)
+            self.finish(request_id, library.files)
 
     def note_problems(self, row, torrents, live):
         """Say on the request why it is stuck: a torrent gone from
@@ -341,7 +340,7 @@ class Watcher:
             db.set_fields(self.conn, request_id, next_attempt_at=self.now()
                           + min(ERROR_RETRY * 2**errors, MAX_BACKOFF * 4))
 
-    def finish(self, request_id):
+    def finish(self, request_id, library_files=()):
         with db.transaction(self.conn):
             row = db.get_request(self.conn, request_id)
             if row["state"] != "downloading":
@@ -365,15 +364,18 @@ class Watcher:
                     f"{row['title']} season {row['season']}: the download"
                     f" had no episode{'s' if len(gaps) > 1 else ''}"
                     f" {', '.join(map(str, gaps))}")
-            compacts = {compact_for(p) for p in main
-                        if posixpath.splitext(p)[0].endswith(" - Original")}
-            # Another request's pending job for the same file counts too.
-            pending = [j for j in db.pending_compact_jobs(self.conn)
-                       if j["dest"] in compacts]
+            # Whichever request queued them; a Compact that failed for good
+            # holds the request back too, with the reason.
+            blockers = db.compact_blockers(self.conn, request_id,
+                                           library_files)
+            failed = [j for j in blockers.values() if j["state"] == "failed"]
+            reason = (f"its Compact version failed: {failed[0]['error']}"
+                      if failed else None)
             db.set_fields(self.conn, request_id, next_attempt_at=None,
-                          reason=None, caveats=caveats)
+                          caveats=caveats)
             db.transition(self.conn, request_id,
-                          "available" if pending else "ready", ACTOR)
+                          "available" if blockers else "ready", ACTOR,
+                          reason=reason)
 
     # Linking one torrent -------------------------------------------------
 

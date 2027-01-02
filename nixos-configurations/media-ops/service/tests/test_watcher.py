@@ -268,6 +268,42 @@ class TestMovies(WatcherTest):
                          [f"{folder}/Arrival (2016) - Original.mkv"])
         self.assertEqual(self.get(rid)["state"], "available")
 
+    def test_failed_compact_holds_it_at_available(self):
+        # E01's Compact fails for good while E02 is still downloading: when
+        # E02 lands, no ready, and the reason.
+        rid = self.downloading(kind="season", title="Show", year=2025,
+                               season=1, hashes=(1, 2))
+        self.mh.finish(h(1), ["Show.S01E01.mkv"])
+        self.mh.finish(h(2), ["Show.S01E02.mkv"], percent=0.5)
+        self.mh.probes = {f"{h(1)}/Show.S01E01.mkv": probe(2600, 30),
+                          f"{h(2)}/Show.S01E02.mkv": probe(2600, 8)}
+        self.w.run_once()
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE compact_jobs SET state = 'failed',"
+                              " error = 'unknown layout'")
+        self.mh.live[h(2)].update(percentDone=1.0, status=6)
+        self.w.run_once()
+        req = self.get(rid)
+        self.assertEqual(req["state"], "available")
+        self.assertIn("unknown layout", req["reason"])
+
+    def test_hand_made_compact_after_failure_counts(self):
+        rid = self.downloading(kind="season", title="Show", year=2025,
+                               season=1, hashes=(1, 2))
+        self.mh.finish(h(1), ["Show.S01E01.mkv"])
+        self.mh.finish(h(2), ["Show.S01E02.mkv"], percent=0.5)
+        self.mh.probes = {f"{h(1)}/Show.S01E01.mkv": probe(2600, 30),
+                          f"{h(2)}/Show.S01E02.mkv": probe(2600, 8)}
+        self.w.run_once()
+        with db.transaction(self.conn):
+            self.conn.execute("UPDATE compact_jobs SET state = 'failed',"
+                              " error = 'unknown layout'")
+        self.mh.entries.append(real("Shows/Show (2025)/Season 1/"
+                                    "Show S01E01 - Compact.mkv"))
+        self.mh.live[h(2)].update(percentDone=1.0, status=6)
+        self.w.run_once()
+        self.assertEqual(self.get(rid)["state"], "ready")
+
     def test_title_with_slash(self):
         self.downloading(title="Face/Off", year=1997)
         self.mh.finish(h(1), ["f.mkv"])

@@ -183,6 +183,21 @@ SCHEMA = [
     -- this request; null until its download finishes and they are linked.
     ALTER TABLE request_torrents ADD COLUMN linked_at REAL;
     """,
+    # Version 4: the Compact queue (compact.py).
+    """
+    -- Where a running job is: fetching its source, encoding, or uploaded
+    -- and waiting on the Jellyfin rescan. A restart resumes from here.
+    ALTER TABLE compact_jobs ADD COLUMN phase TEXT
+        CHECK (phase IN ('fetching', 'encoding', 'uploaded'));
+    ALTER TABLE compact_jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+    -- Encodes cut short with no error (a guest restart, a deploy): retried
+    -- without counting as attempts, up to a limit of their own.
+    ALTER TABLE compact_jobs ADD COLUMN interruptions INTEGER NOT NULL
+        DEFAULT 0;
+    -- When the encode itself began, after the fetch: progress is measured
+    -- against it. Null for a job that found its Compact already made.
+    ALTER TABLE compact_jobs ADD COLUMN encode_started_at REAL;
+    """,
 ]
 
 
@@ -456,12 +471,91 @@ def pending_compact_jobs(conn):
         " ORDER BY state = 'queued', id").fetchall()
 
 
-def recent_encode_seconds(conn, limit=20):
+def recent_encode_seconds(conn, section, limit=20):
+    """How long recent encoded jobs took, fetch to upload, for one library
+    section (Movies or Shows): a film takes several times an episode."""
     return [r[0] for r in conn.execute(
         "SELECT finished_at - started_at FROM compact_jobs"
         " WHERE state = 'done' AND started_at IS NOT NULL"
-        " AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT ?",
-        (limit,))]
+        " AND encode_started_at IS NOT NULL"
+        " AND finished_at IS NOT NULL AND dest LIKE ? || '/%'"
+        " ORDER BY finished_at DESC LIMIT ?",
+        (section, limit))]
+
+
+def next_compact_job(conn):
+    """The running job, else the oldest queued one."""
+    return conn.execute(
+        "SELECT * FROM compact_jobs WHERE state IN ('queued', 'running')"
+        " ORDER BY state = 'queued', id LIMIT 1").fetchone()
+
+
+def get_compact_job(conn, job_id):
+    return conn.execute("SELECT * FROM compact_jobs WHERE id = ?",
+                        (job_id,)).fetchone()
+
+
+def set_compact_job(conn, job_id, **fields):
+    """Update a job's queue fields; call inside a transaction."""
+    allowed = {"state", "phase", "progress", "error", "attempts",
+               "interruptions", "started_at", "encode_started_at",
+               "finished_at"}
+    if not fields or set(fields) - allowed:
+        raise ValueError(f"cannot set {sorted(set(fields) - allowed)}")
+    conn.execute(
+        f"UPDATE compact_jobs SET {', '.join(f'{k} = ?' for k in fields)}"
+        " WHERE id = ?", (*fields.values(), job_id))
+
+
+def compact_path(original):
+    """The Compact version's path beside an "- Original" link."""
+    stem = original.rsplit(".", 1)[0] if "." in original.rsplit("/", 1)[-1] \
+        else original
+    return stem.removesuffix(" - Original") + " - Compact.mkv"
+
+
+def original_for(conn, dest):
+    """The library's "- Original" item a Compact at dest goes beside."""
+    for item in conn.execute(
+            "SELECT * FROM library_items WHERE version = 'original'"
+            " AND path LIKE ? || '%' ORDER BY id",
+            (dest.removesuffix(" - Compact.mkv") + " - Original.",)):
+        if compact_path(item["path"]) == dest:
+            return item
+    return None
+
+
+def requests_with_original(conn, dest):
+    """Requests whose library items include the "- Original" a Compact at
+    dest goes beside: the ones it is for, whichever torrent linked it."""
+    item = original_for(conn, dest)
+    if item is None:
+        return []
+    return conn.execute(
+        "SELECT r.* FROM requests r JOIN request_library_items rli"
+        " ON rli.request_id = r.id WHERE rli.item_id = ? ORDER BY r.id",
+        (item["id"],)).fetchall()
+
+
+def compact_blockers(conn, request_id, library_files=()):
+    """The request's Compact versions that aren't done: {dest: the latest
+    job for it}, when that job is queued, running or failed. A request is
+    ready only when this is empty. A failed job doesn't count once its
+    Compact is in library_files: someone made it by hand."""
+    out = {}
+    for item in library_items(conn, request_id):
+        if item["version"] != "original":
+            continue
+        dest = compact_path(item["path"])
+        job = conn.execute(
+            "SELECT * FROM compact_jobs WHERE dest = ? ORDER BY id DESC"
+            " LIMIT 1", (dest,)).fetchone()
+        if job is None or job["state"] == "done":
+            continue
+        if job["state"] == "failed" and dest in library_files:
+            continue
+        out[dest] = job
+    return out
 
 
 def list_requests(conn, *, states=None, client=None, unannounced=False,

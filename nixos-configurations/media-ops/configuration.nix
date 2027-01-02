@@ -109,6 +109,17 @@
       home = "/var/lib/media-ops";
     };
     groups.media-ops.gid = 390;
+
+    # Runs ffmpeg for the Compact queue (media-ops-encode@, service.nix),
+    # apart from the service account: it can read a fetched source and
+    # write the encode, and nothing else. Pinned like media-ops because it
+    # owns files on the scratch share.
+    users.media-ops-encode = {
+      uid = 391;
+      group = "media-ops-encode";
+      isSystemUser = true;
+    };
+    groups.media-ops-encode.gid = 391;
   };
 
   systemd.tmpfiles.settings."10-media-ops" = {
@@ -122,5 +133,34 @@
       group = "media-ops";
       mode = "0750";
     };
+    # Fetched sources: the queue writes them, the encode unit reads them.
+    # setgid, so a source the queue writes is in the unit's group.
+    "/var/lib/media-ops-scratch/in".d = {
+      user = "media-ops";
+      group = "media-ops-encode";
+      mode = "2750";
+    };
+    # Encodes: the unit writes them, the queue uploads and deletes them.
+    # setgid, so what the unit writes stays in media-ops's group.
+    "/var/lib/media-ops-scratch/out".d = {
+      user = "media-ops-encode";
+      group = "media-ops";
+      mode = "2770";
+    };
   };
+
+  # The Compact queue starts each encode unit itself, and sudo can't work
+  # under its NoNewPrivileges, so polkit lets media-ops start
+  # media-ops-encode@<job>.service and nothing else.
+  security.polkit.enable = true;
+  security.polkit.extraConfig = ''
+    polkit.addRule(function (action, subject) {
+      if (action.id == "org.freedesktop.systemd1.manage-units" &&
+          subject.user == "media-ops" &&
+          action.lookup("verb") == "start" &&
+          /^media-ops-encode@[0-9]+\.service$/.test(action.lookup("unit"))) {
+        return polkit.Result.YES;
+      }
+    });
+  '';
 }
