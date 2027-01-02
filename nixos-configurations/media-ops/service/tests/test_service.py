@@ -467,14 +467,59 @@ class TestAPI(unittest.TestCase):
         code, out = self.request()
         self.assertEqual((code, out["duplicate"]), (200, "request"))
 
+    def imports(self):
+        return {"imports": [
+            {"hash": "a" * 40, "queue": "truenas", "position": 43,
+             "name": "Good.Will.Hunting.1997.REMUX-FraMeSToR",
+             "size_bytes": 37 * 10**9, "state": "queued",
+             "files": [["GWH/gwh.mkv", "Movies/Good Will Hunting (1997)/"
+                        "Good Will Hunting (1997)"]]},
+            {"hash": "b" * 40, "queue": "pve", "position": 2,
+             "name": "B99.S08", "size_bytes": 60 * 10**9, "state": "seeding",
+             "files": [["B99/e1.mkv", "Shows/Brooklyn Nine-Nine (2013)/"
+                        "Season 8/Brooklyn Nine-Nine S08E01"]]}]}
+
+    def test_imports_are_reported_by_the_host_only(self):
+        self.assertEqual(self.call("PUT", "/imports", self.imports())[0],
+                         403)   # hermes
+        code, out = self.call("PUT", "/imports", self.imports(),
+                              token="c-token")
+        self.assertEqual((code, out), (200, {"imports": 2}))
+        bad = self.imports()
+        bad["imports"][0]["hash"] = "A" * 40
+        self.assertEqual(self.call("PUT", "/imports", bad,
+                                   token="c-token")[0], 400)
+        bad = self.imports()
+        bad["imports"].append(dict(bad["imports"][0]))
+        self.assertEqual(self.call("PUT", "/imports", bad,
+                                   token="c-token")[0], 400)
+
+    def test_importing_titles_in_library_and_wanted(self):
+        self.call("PUT", "/imports", self.imports(), token="c-token")
+        out = self.call("GET", "/library?q=good+will+hunting")[1]
+        self.assertEqual(out["titles"], [])
+        self.assertEqual(out["importing"], [
+            {"kind": "movie", "title": "Good Will Hunting", "year": 1997}])
+        # Seeding already: not "importing".
+        self.assertEqual(self.call("GET", "/library?q=brooklyn")[1]
+                         ["importing"], [])
+        self.assertEqual(self.call("GET", "/imports/wanted",
+                                   token="c-token")[1], {"imports": []})
+        self.assertEqual(self.call("GET", "/imports/wanted")[0], 403)
+        bad = self.imports()
+        bad["imports"][0]["files"][0][0] = "/etc/passwd"
+        self.assertEqual(self.call("PUT", "/imports", bad,
+                                   token="c-token")[0], 400)
+
     def test_library(self):
         code, out = self.call("GET", "/library?q=ALIEN+(1979)")
         self.assertEqual((code, out), (200, {"titles": [
             {"kind": "movie", "title": "Alien", "year": 1979,
              "available": True, "versions": ["Original"]}],
-            "library_titles": 1}))
+            "library_titles": 1, "importing": []}))
         self.assertEqual(self.call("GET", "/library?kind=show")[1],
-                         {"titles": [], "library_titles": 1})
+                         {"titles": [], "library_titles": 1,
+                          "importing": []})
         self.assertEqual(len(self.call(
             "GET", "/library?kind=movie&year=1979")[1]["titles"]), 1)
         for bad in ("q=...", "year=79", "kind=episode", "title=Alien"):

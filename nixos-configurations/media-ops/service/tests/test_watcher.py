@@ -445,6 +445,113 @@ class TestShows(WatcherTest):
         self.assertEqual(len(self.events(rid, "linked")), 2)
 
 
+class TestImports(WatcherTest):
+    def importing(self, *imports, kind="movie", title="Good Will Hunting",
+                  year=1997, season=None, now=NOW):
+        with db.transaction(self.conn):
+            db.replace_imports(self.conn, [
+                dict({"queue": "truenas", "size_bytes": 10,
+                      "state": "queued"}, position=n, **i)
+                for n, i in enumerate(imports)], now=now)
+            rid = db.create_request(
+                self.conn, kind=kind, title=title, year=year, imdb_id=None,
+                season=season, episode=None, client="hermes",
+                requester="discord:1", origin={})
+            db.add_torrent(self.conn, rid, infohash=imports[-1]["hash"],
+                           tracker="import", release=imports[-1]["name"],
+                           size_bytes=10, freeleech=None)
+            db.transition(self.conn, rid, "downloading", "resolver")
+        return rid
+
+    def test_waits_for_the_import_then_links_by_its_plan(self):
+        rid = self.importing(
+            {"hash": h(9), "name": "Big", "files": []},
+            {"hash": h(1), "name": "GWH", "files": [[
+                "GWH/Good.Will.Hunting.mkv",
+                "Movies/Good Will Hunting (1997)/Good Will Hunting (1997)"]]})
+        self.w.run_once()
+        self.assertEqual(self.get(rid)["reason"],
+                         "waiting for GWH to be copied over from the truenas"
+                         " server (next)")
+        # The import copies it and starts it seeding.
+        self.mh.finish(h(1), ["GWH/Good.Will.Hunting.mkv"],
+                       download_dir="/data/completed")
+        self.mh.probes = {"GWH/Good.Will.Hunting.mkv": probe(7560, 10)}
+        self.w.run_once()
+        req = self.get(rid)
+        self.assertEqual((req["state"], req["reason"]), ("ready", None))
+        self.assertEqual(list(self.mh.links), [
+            "Movies/Good Will Hunting (1997)/Good Will Hunting (1997).mkv"])
+
+    def test_plan_names_files_it_cant_parse(self):
+        src = "Kaguya-sama S2/[G] Kaguya-sama S2 - {:02d} [1080p].mkv"
+        dest = ("Shows/Kaguya-sama Love Is War (2019)/Season 2/"
+                "Kaguya-sama Love Is War S02E{:02d}")
+        rid = self.importing(
+            {"hash": h(1), "name": "Kaguya S2", "files": [
+                [src.format(n), dest.format(n)] for n in (1, 2)]},
+            kind="season", title="Kaguya-sama Love Is War", year=2019,
+            season=2)
+        self.mh.finish(h(1), [src.format(n) for n in (1, 2)],
+                       download_dir="/data/completed")
+        self.mh.probes = {src.format(n): probe(1400, 8) for n in (1, 2)}
+        self.w.run_once()
+        self.assertEqual(sorted(self.mh.links),
+                         [dest.format(n) + ".mkv" for n in (1, 2)])
+        self.assertEqual(self.get(rid)["state"], "ready")
+
+    def test_trilogy_import_links_only_the_film_asked_for(self):
+        films = [(f"BTTF/{n}.mkv", f"Movies/{t} ({y})/{t} ({y})")
+                 for n, t, y in ((1, "Back to the Future", 1985),
+                                 (2, "Back to the Future Part II", 1989),
+                                 (3, "Back to the Future Part III", 1990))]
+        rid = self.importing({"hash": h(1), "name": "BTTF", "files": [
+            list(f) for f in films]}, title="Back to the Future Part II",
+            year=1989)
+        self.mh.finish(h(1), [f[0] for f in films],
+                       download_dir="/data/completed")
+        self.mh.probes = {f[0]: probe(6500, 10) for f in films}
+        self.w.run_once()
+        self.assertEqual(list(self.mh.links), [films[1][1] + ".mkv"])
+        self.assertEqual(self.get(rid)["state"], "ready")
+
+    def test_failed_import_waits_dropped_import_fails(self):
+        rid = self.importing({"hash": h(1), "name": "GWH", "files": [],
+                              "state": "failed"})
+        self.w.run_once()
+        req = self.get(rid)
+        self.assertEqual(req["state"], "downloading")
+        self.assertIn("full run", req["reason"])
+        with db.transaction(self.conn):
+            db.transition(self.conn, rid, "failed", "test")
+        rid = self.importing({"hash": h(1), "name": "GWH", "files": []})
+        with db.transaction(self.conn):
+            db.replace_imports(self.conn, [{
+                "hash": h(2), "queue": "pve", "position": 0, "name": "x",
+                "size_bytes": 1, "state": "queued", "files": []}], now=NOW)
+        self.w.run_once()
+        req = self.get(rid)
+        self.assertEqual(req["state"], "failed")
+        self.assertIn("no longer in the host's import queues", req["reason"])
+        self.assertIn("ask again", req["reason"])
+
+    def test_stale_list_only_says_so(self):
+        rid = self.importing({"hash": h(1), "name": "GWH", "files": []},
+                             now=NOW - db.IMPORTS_STALE - 1)
+        self.w.run_once()
+        req = self.get(rid)
+        self.assertEqual(req["state"], "downloading")
+        self.assertIn("haven't reported", req["reason"])
+
+    def test_paused_part_way_says_so(self):
+        rid = self.downloading()
+        self.mh.finish(h(1), ["a.mkv"], percent=0.5)
+        self.mh.live[h(1)]["status"] = 0
+        self.w.run_once()
+        self.assertIn("paused in Transmission at 50%",
+                      self.get(rid)["reason"])
+
+
 class TestFailures(WatcherTest):
     def test_waits_for_missing_or_broken_torrents(self):
         rid = self.downloading(hashes=(1, 2))

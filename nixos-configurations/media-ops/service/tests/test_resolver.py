@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import unittest
 
 from media_ops import db, releases, resolver, status, tvmaze
@@ -751,6 +752,138 @@ class TestIdentify(unittest.TestCase):
         self.assertEqual(t.identify("The Office", 2005, 1)[1], 2)
         # The British one had no season 5.
         self.assertEqual(t.identify("The Office", 2005, 5)[1], 1)
+
+
+def plan(*dests):
+    return [[f"src/{n}.mkv", d] for n, d in enumerate(dests)]
+
+
+class TestImports(ResolverTest):
+    def put_imports(self, *items, now=None):
+        with db.transaction(self.conn):
+            db.replace_imports(self.conn, [
+                dict({"queue": "truenas", "size_bytes": 30 * GiB,
+                      "state": "queued"}, position=n, **item)
+                for n, item in enumerate(items)],
+                now=self.clock[0] if now is None else now)
+
+    def b99(self, episodes):
+        self.tv.seasons_ = [{"number": 8, "endDate": "2021-09-16",
+                             "episodeOrder": 10}]
+        self.tv.episodes_ = [ep(8, n, "2021-08-12T00:00:00+00:00")
+                             for n in range(1, 11)]
+        self.put_imports({"hash": h(8), "name": "B99.S08", "files": plan(*(
+            f"Shows/Brooklyn Nine-Nine (2013)/Season 8/Brooklyn Nine-Nine"
+            f" S08E{n:02d}" for n in episodes))})
+
+    def test_movie_in_an_import_waits_for_it(self):
+        self.put_imports(
+            {"hash": h(5), "name": "Other.Film.2001",
+             "files": plan("Movies/Other Film (2001)/Other Film (2001)")},
+            {"hash": h(7), "name": "Good.Will.Hunting.1997.REMUX",
+             "files": plan("Movies/Good Will Hunting (1997)/"
+                           "Good Will Hunting (1997)")})
+        rid = self.request(title="Good Will Hunting", year=1997)
+        self.r.run_once()
+        self.assertEqual(self.get(rid)["state"], "downloading")
+        self.assertEqual(self.hdt.calls, [])
+        self.assertEqual(self.mh.added, [])
+        t, = db.request_torrents(self.conn, rid)
+        self.assertEqual((t["hash"], t["tracker"]), (h(7), "import"))
+        self.assertEqual([i["hash"] for i in db.wanted_imports(self.conn)],
+                         [h(7)])
+
+    def test_import_eta_counts_its_own_queue(self):
+        self.put_imports(
+            {"hash": h(5), "name": "pve thing", "queue": "pve",
+             "files": plan("Movies/P (2001)/P (2001)")},
+            {"hash": h(6), "name": "ahead", "files": plan("Movies/A (2002)/"
+                                                          "A (2002)")},
+            {"hash": h(7), "name": "GWH", "files": plan(
+                "Movies/Good Will Hunting (1997)/Good Will Hunting (1997)")},
+            now=time.time())
+        with db.transaction(self.conn):
+            rid = db.create_request(
+                self.conn, kind="movie", title="Good Will Hunting",
+                year=1997, imdb_id=None, season=None, episode=None,
+                client="hermes", requester="x", origin={})
+            db.add_torrent(self.conn, rid, infohash=h(7), tracker="import",
+                           release="GWH", size_bytes=30 * GiB,
+                           freeleech=None)
+            db.transition(self.conn, rid, "downloading", "resolver")
+        pos = status.import_position(self.conn, h(7))
+        # Wanted, so it goes first in its queue; the pve import runs beside
+        # it and isn't counted.
+        self.assertEqual((pos["queue"], pos["ahead"]), ("truenas", 0))
+        self.assertEqual(pos["eta_seconds"],
+                         round(30 * GiB / status.IMPORT_RATE))
+
+    def test_whole_finished_season_in_an_import(self):
+        self.b99(range(1, 11))
+        rid = self.request(kind="season", title="Brooklyn Nine-Nine",
+                           year=2013, season=8)
+        self.r.run_once()
+        self.assertEqual(self.get(rid)["state"], "downloading")
+        self.assertEqual(self.mh.added, [])
+
+    def test_part_of_a_season_is_downloaded_as_usual(self):
+        self.b99([5, 6, 7])
+        self.hdt.rows["Brooklyn Nine-Nine S08"] = [row(
+            1, "Brooklyn Nine-Nine S08 1080p BluRay x264-G", 20,
+            category="TV/1080p/i")]
+        rid = self.request(kind="season", title="Brooklyn Nine-Nine",
+                           year=2013, season=8)
+        self.r.run_once()
+        self.assertEqual([a[0] for a in self.mh.added], [h(1)])
+        t, = db.request_torrents(self.conn, rid)
+        self.assertEqual(t["tracker"], "hdt")
+
+    def test_failed_or_stale_imports_are_ignored(self):
+        self.hdt.rows["Good Will Hunting 1997"] = [
+            row(1, "Good Will Hunting 1997 1080p Remux AVC - A", 30)]
+        gwh = plan("Movies/Good Will Hunting (1997)/Good Will Hunting (1997)")
+        for item, now in (({"state": "failed"}, None),
+                          ({}, self.clock[0] - db.IMPORTS_STALE - 1)):
+            self.put_imports(dict({"hash": h(7), "name": "GWH",
+                                   "files": gwh}, **item), now=now)
+            rid = self.request(title="Good Will Hunting", year=1997)
+            self.r.run_once()
+            t, = db.request_torrents(self.conn, rid)
+            self.assertEqual((t["hash"], t["tracker"]), (h(1), "hdt"), item)
+            self.assertEqual(self.get(rid)["state"], "downloading")
+            with db.transaction(self.conn):
+                db.transition(self.conn, rid, "failed", "test")
+
+    def test_never_downloads_an_imports_torrent_even_stale_or_failed(self):
+        self.hdt.rows["Arrival 2016"] = [
+            row(1, "Arrival 2016 1080p Remux AVC - A", 30)]
+        for item, now in (({"state": "failed"}, None),
+                          ({}, self.clock[0] - 3600)):
+            self.put_imports(dict({"hash": h(1), "name": "x", "files": plan(
+                "Movies/Arrival Cut (2016)/Arrival (2016)")}, **item),
+                now=now)
+            rid = self.request()
+            self.r.run_once()
+            self.assertEqual(self.mh.added, [], item)
+            t, = db.request_torrents(self.conn, rid)
+            self.assertEqual(t["tracker"], "import")
+            with db.transaction(self.conn):
+                db.transition(self.conn, rid, "failed", "test")
+
+    def test_pick_that_is_a_queued_import_is_not_downloaded(self):
+        # The import plans it under another name, so no title match; the
+        # resolver's pick is the same torrent.
+        self.put_imports({"hash": h(1), "name": "x", "files": plan(
+            "Movies/Arrival Directors Cut (2016)/Arrival (2016)")})
+        self.hdt.rows["Arrival 2016"] = [
+            row(1, "Arrival 2016 1080p Remux AVC - A", 30)]
+        self.hdt.uploaded = 1   # no ratio room: an import needs none
+        rid = self.request()
+        self.r.run_once()
+        self.assertEqual(self.mh.added, [])
+        self.assertEqual(self.get(rid)["state"], "downloading")
+        t, = db.request_torrents(self.conn, rid)
+        self.assertEqual(t["tracker"], "import")
 
 
 class TestMigration(unittest.TestCase):

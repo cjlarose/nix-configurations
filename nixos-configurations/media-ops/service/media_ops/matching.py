@@ -6,6 +6,7 @@ ignored), because a request says "Alien 3" where the library folder may say
 id, when both sides have one, settles it on its own.
 """
 
+import json
 import re
 import unicodedata
 
@@ -197,3 +198,15 @@ def search_catalog(titles, words=(), year=None, kind=None):
             if all(w in normalize(t["title"]) for w in words)
             and (year is None or t["year"] == year)
             and (kind is None or t["kind"] == kind)]
+
+
+def import_matches(imports, wanted):
+    """Imports (db.imports rows) whose library plan holds wanted, by the
+    same rules as the library itself."""
+    out = []
+    for imp in imports:
+        entries = [{"path": dest + ".mkv"}
+                   for _, dest in json.loads(imp["files"])]
+        if library_matches(entries, wanted):
+            out.append(imp)
+    return out
