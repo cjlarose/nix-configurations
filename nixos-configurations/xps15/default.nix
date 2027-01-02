@@ -50,13 +50,14 @@
       home-manager.useGlobalPkgs = true;
       home-manager.useUserPackages = true;
       home-manager.backupFileExtension = "hm-backup";
-      home-manager.users.cjlarose = { pkgs, ... }: {
+      home-manager.users.cjlarose = { pkgs, osConfig, ... }: {
         imports = [
           harness-config.homeManagerModules.lavish
           ((import ../../home/cjlarose) {
             inherit system stateVersion additionalPackages;
           })
           ../../home-manager-modules/ghostty.nix
+          ../../home-manager-modules/_1password.nix
           # The same agent tooling as ns1010301, minus the Playwright MCP and
           # its chromium closure, with the same layout and conventions.
           ((import ../../home/cjlarose/llm-agents.nix) {
@@ -65,6 +66,14 @@
           ../../home/cjlarose/agent-conventions.nix
         ];
         programs.ghostty.package = pkgs.ghostty;
+
+        # ssh and git signing go through the desktop app's SSH agent, as on
+        # the Macs, so this machine holds no private key of its own. The app's
+        # Settings > Developer > "Use the SSH agent" is switched on by hand.
+        cjlarose._1password = {
+          signingKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPVpeUiVCUdL3/2xAORyus00XAOrvXukwpOiaZhdHoKs";
+          guiPackage = osConfig.programs._1password-gui.package;
+        };
 
         # lavish and the mock-PR review flow, on loopback: the laptop's own
         # browser opens the printed 127.0.0.1 link, so it needs none of
