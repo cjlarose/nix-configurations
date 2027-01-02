@@ -69,8 +69,8 @@
           ((import ../../home/cjlarose) {
             inherit system stateVersion additionalPackages;
           })
-          # The LLM-agent tooling is opt-in, and this is the one host that
-          # takes it: every other cjlarose host imports the base profile alone.
+          # The LLM-agent tooling is opt-in; this host and xps15 take it, and
+          # every other cjlarose host imports the base profile alone.
           ((import ../../home/cjlarose/llm-agents.nix) {
             inherit system additionalPackages;
             # Browser automation for cjlarose's sessions on this host: register

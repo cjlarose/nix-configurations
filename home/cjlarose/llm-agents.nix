@@ -4,7 +4,7 @@
 # tooling (herdr, tuicr, git-surgeon, skills, ai-memory).
 #
 # Opt-in: hosts get this only by importing it alongside the base profile in
-# ./default.nix. Today that is ns1010301 alone.
+# ./default.nix. Today that is ns1010301 and xps15.
 { system, additionalPackages, enablePlaywrightMcp ? false }:
 { pkgs, lib, config, ... }:
 let
@@ -192,10 +192,10 @@ in
     ghStackSkill = { enable = true; package = additionalPackages.${system}.gh-stack; };
   };
 
-  # lavish is left at its module default (off) here and enabled per-host in
-  # nixos-configurations/ns1010301, as is the Playwright MCP (enablePlaywrightMcp
-  # above): a browser review tool and a chromium closure have no business on the
-  # headless guests.
+  # lavish is left at its module default (off) here and enabled per-host
+  # (ns1010301 and xps15), as is the Playwright MCP (enablePlaywrightMcp above,
+  # on ns1010301 only): a browser review tool and a chromium closure have no
+  # business on the headless guests.
   imports = [
     ../../home-manager-modules/llm-agents
   ];
